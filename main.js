@@ -6,6 +6,8 @@ const path = require('path'), fs = require('fs'), { spawn } = require('child_pro
 // それ以外（開発・ポータブル）: データは exe の隣の data、Ruby は PATH の ruby。環境変数 UPM_DATA_DIR / RUBY で上書き可
 const EXE_DIR = path.dirname(process.execPath), INSTALLED = app.isPackaged && fs.existsSync(path.join(EXE_DIR, 'unins000.exe'));
 const BUNDLED_RUBY = path.join(EXE_DIR, 'ruby', 'bin', 'ruby.exe'), HAS_BUNDLED = app.isPackaged && fs.existsSync(BUNDLED_RUBY);
+// 同梱の 7-Zip（インストーラ版: <exe>\7zip\7z.exe）。ZIP の解凍に使う。無ければ upm.rb がインストール済みの 7-Zip を探す
+const BUNDLED_7Z = path.join(EXE_DIR, '7zip', '7z.exe'), SZ_ENV = app.isPackaged && fs.existsSync(BUNDLED_7Z) ? { UPM_7Z: BUNDLED_7Z } : {};
 const DIR = __dirname, DATA = process.env.UPM_DATA_DIR || (INSTALLED ? path.join(app.getPath('appData'), 'UPM', 'data') : app.isPackaged ? path.join(EXE_DIR, 'data') : path.join(DIR, 'data'));
 const RUBY = process.env.RUBY || (HAS_BUNDLED ? BUNDLED_RUBY : 'ruby');
 // 同梱の Ruby を使うときは、その PC に別の Ruby があっても影響を受けないよう、Ruby 関係の環境変数を外す
@@ -68,7 +70,7 @@ function listRepathMany(mv) {
 function ruby(cmd, body) {
   return new Promise((ok, ng) => {
     // DATA を Ruby にも渡す（exe 版で Ruby が resources/app/data に書いてしまう不具合の修正）
-    const p = spawn(RUBY, [path.join(DIR, 'upm.rb'), cmd], { windowsHide: true, env: { ...RENV, UPM_DATA: DATA } });
+    const p = spawn(RUBY, [path.join(DIR, 'upm.rb'), cmd], { windowsHide: true, env: { ...RENV, ...SZ_ENV, UPM_DATA: DATA } });
     let o = '', e = '', eb = ''; p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');
     // stderr の "\x01UPM:{json}" 行は進捗。画面（Executing ウィンドウ）へ送り、それ以外はエラー文として溜める
     const line = s => { if (s.startsWith('\x01UPM:')) { try { if (win && !win.isDestroyed()) win.webContents.send('upm-progress', { cmd, ...JSON.parse(s.slice(5)) }); } catch {} } else e += s + '\n'; };

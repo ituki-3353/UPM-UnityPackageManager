@@ -65,6 +65,12 @@ NEED.each do |n|
 end
 lic = File.join(RB, 'LICENSE.txt'); cp(lic, File.join(RDST, 'LICENSE.txt')) if File.exist?(lic)
 
+# ---- 7-Zip（ZIP の解凍に使う。7z.exe・7z.dll とライセンス。7-Zip は GNU LGPL で再配布可）----
+SZ = [ENV['SEVENZIP_DIR'], *[ENV['ProgramFiles'], ENV['ProgramW6432']].compact.map { File.join(_1, '7-Zip') }].compact.find { File.file?(File.join(_1, '7z.exe')) } or
+  abort '7-Zip が見つかりません（winget install 7zip.7zip。または SEVENZIP_DIR に 7z.exe のあるフォルダーを指定）'
+step "7-Zip（#{SZ}）を同梱します"
+%w[7z.exe 7z.dll License.txt].each { |f| cp(File.join(SZ, f), File.join(STAGE, '7zip', f)) }
+
 # ---- 同梱した Ruby だけで動くか確認 ----
 step '同梱した Ruby だけで動くか確認します（PATH・Ruby の環境変数を外して実行）'
 env = ENV.to_h.reject { |k, _| k =~ /\A(RUBYOPT|RUBYLIB|GEM_HOME|GEM_PATH|GEM_SPEC_CACHE|BUNDLE_.*|RUBY_.*)\z/i }
@@ -80,6 +86,16 @@ Dir.mktmpdir do |data| # 空のデータでコマンドを実行（初めて使�
     abort "upm.rb #{c} が失敗しました:\n#{o}" unless st.success?
     puts "  upm.rb #{c}: #{o.lines.grep(/\A\{/).last.to_s.strip[0, 80]}"
   end
+  # 同梱の 7-Zip で、日本語のファイル名の ZIP を解凍できるか（main.js と同じく UPM_7Z で渡す）
+  src = File.join(data, 'src'); FileUtils.mkdir_p(File.join(src, 'テスト')); File.write(File.join(src, 'テスト', 'a.unitypackage'), 'x')
+  zip = File.join(data, 'テスト.zip')
+  o, st = Open3.capture2e(File.join(STAGE, '7zip', '7z.exe'), 'a', '-tzip', zip, File.join(src, 'テスト'))
+  abort "同梱の 7-Zip で ZIP を作れません:\n#{o}" unless st.success?
+  o, st = Open3.capture2e(env.merge('UPM_DATA' => data, 'UPM_7Z' => File.join(STAGE, '7zip', '7z.exe')), rx, File.join(APP, 'upm.rb'), 'unzip',
+                          stdin_data: JSON.generate(zip: zip, dest: File.join(data, 'out')), unsetenv_others: true)
+  r = JSON.parse(o.lines.grep(/\A\{/).last.to_s) rescue {}
+  abort "同梱の 7-Zip での解凍に失敗しました:\n#{o}" unless r['ok'] && r['found'] == 1 && o.include?('7-Zip')
+  puts "  7-Zip で解凍: #{r['found']} 件のパッケージを発見"
 end
 
 # ---- Inno Setup でコンパイル ----

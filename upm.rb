@@ -550,11 +550,46 @@ PS_UNZIP = <<~PS
     [IO.Compression.ZipFile]::ExtractToDirectory($env:UPM_SRC, $env:UPM_DST, [Text.Encoding]::GetEncoding(932)) }
   catch { [Console]::Error.Write($_.Exception.InnerException.Message + ' ' + $_.Exception.Message); exit 1 }
 PS
+# ZIP 展開は 7-Zip（7z.exe）に任せる。.NET の ExtractToDirectory より、長いパス（260 文字超）・壊れかけの ZIP・大きい ZIP に強く、進捗（%）も取れる
+#   探す順: UPM_7Z（main.js が渡す。インストーラ版は同梱の 7zip\7z.exe）→ インストール済みの 7-Zip → PATH。無ければ従来の PowerShell（.NET）
+def seven_zip
+  return $seven_zip if defined?($seven_zip)
+  pf = [ENV['ProgramFiles'], ENV['ProgramW6432'], ENV['ProgramFiles(x86)']].compact.map { File.join(_1, '7-Zip', '7z.exe') }
+  pa = ENV['PATH'].to_s.split(';').map { File.join(_1, '7z.exe') }
+  $seven_zip = [ENV['UPM_7Z'], *pf, *pa].compact.find { |f| File.file?(f) }&.tr('\\', '/')
+end
+SZ_PASS = 'upm-no-password' # パスワード付き ZIP で入力待ちにならないよう、ダミーのパスワードを渡す（違えば Wrong password で失敗する）
+def unzip_7z(sz, zip, dir)
+  # -mcp=932: UTF-8 フラグの無い ZIP の名前は CP932（日本語 Windows の ZIP）として読む。UTF-8 フラグ付きは UTF-8 のまま
+  # -bso0: 通常の出力なし / -bsp1: 進捗を標準出力へ / -bse2: エラーを標準エラーへ / -sccUTF-8: 出力を UTF-8 に
+  args = [sz, 'x', zip.tr('/', '\\'), "-o#{dir.tr('/', '\\')}", '-y', '-mcp=932', "-p#{SZ_PASS}", '-bso0', '-bsp1', '-bse2', '-sccUTF-8']
+  err = +''; name = File.basename(zip); plog('unzip', "7-Zip で解凍：#{name}")
+  st = Open3.popen3(*args) do |i, o, e, t|
+    i.close; et = Thread.new { err << e.read.to_s }
+    buf = +''
+    while (c = o.readpartial(4096) rescue nil)
+      buf << c; buf = buf[-200..] if buf.size > 200
+      if (pc = buf.scan(/(\d+)%/).last) then prog('解凍', nil, nil, zip, '解凍', p: pc[0].to_i / 100.0) end # 最後に出た「NN%」
+    end
+    et.join; t.value
+  end
+  msg = err.force_encoding('UTF-8').scrub.gsub(/\r/, '').lines.map(&:strip).reject(&:empty?).uniq.join(' / ')
+  return [] if st.exitstatus.zero?
+  if msg =~ /Wrong password|Can not open encrypted archive/i
+    raise UpmError.new('ZIP_PASSWORD_PROTECTED', "パスワード付きの ZIP のため解凍できません（#{name}）。7-Zip などで手動で解凍してから、フォルダーを登録してください")
+  end
+  return ["#{name}: 一部のファイルに警告があります（#{msg[0, 300]}）"] if st.exitstatus == 1 # 警告（展開はできている）
+  raise UpmError.new('ZIP_FILE_UNPACK_FAILED', "7-Zip で解凍できませんでした（終了コード #{st.exitstatus}）: #{msg.empty? ? 'ZIP が壊れているか、対応していない形式です' : msg[0, 400]}")
+end
+# 展開して、警告の一覧を返す（失敗は UpmError）
 def unzip_to(zip, dir)
   FileUtils.mkdir_p(dir)
+  return unzip_7z(seven_zip, zip, dir) if seven_zip
+  plog('unzip', '7-Zip が見つからないため、Windows 標準の機能で解凍します')
   _o, e, st = Open3.capture3({ 'UPM_SRC' => zip.tr('/', '\\'), 'UPM_DST' => dir.tr('/', '\\') },
                              'powershell.exe', '-NoProfile', '-NonInteractive', '-Command', PS_UNZIP)
   raise UpmError.new('ZIP_FILE_UNPACK_FAILED', e.force_encoding('UTF-8').scrub.strip.then { _1.empty? ? 'ZIP の展開に失敗しました' : _1 }) unless st.success?
+  []
 end
 
 cmd = ARGV[0]; $stdin.set_encoding('UTF-8'); s = $stdin.read.to_s
@@ -658,7 +693,7 @@ when 'unzip' # 1件ずつ: <dest>/<zip名>/ へ展開 → 中の .zip も1段展
     end
     tmp = "#{dir}.__upm_tmp"
     begin
-      FileUtils.rm_rf(tmp); prog('解凍', nil, nil, zip, '解凍', force: true); unzip_to(zip, tmp)
+      FileUtils.rm_rf(tmp); prog('解凍', nil, nil, zip, '解凍', force: true); zwarn = unzip_to(zip, tmp)
       c = Dir.children(tmp) # ZIP 直下がフォルダー1つだけなら二重フォルダーにしない
       src = c.size == 1 && File.directory?(File.join(tmp, c[0])) ? File.join(tmp, c[0]) : tmp
       FileUtils.rm_rf(dir) if Dir.exist?(dir) && Dir.empty?(dir)
@@ -666,9 +701,9 @@ when 'unzip' # 1件ずつ: <dest>/<zip名>/ へ展開 → 中の .zip も1段展
     rescue
       FileUtils.rm_rf(tmp); raise
     end
-    inner_err = []
+    inner_err = zwarn.dup
     zip_targets(dir, inner: true)[0].each do |z| # ZIP 内 ZIP（1段のみ。アプリの部品の ZIP は展開しない）
-      prog('解凍（ZIP 内の ZIP）', nil, nil, z, '解凍', force: true); unzip_to(z, uniq_path(z.delete_suffix(File.extname(z)))) rescue inner_err << "#{File.basename(z)}: #{$!.message}"
+      prog('解凍（ZIP 内の ZIP）', nil, nil, z, '解凍', force: true); (inner_err.concat(unzip_to(z, uniq_path(z.delete_suffix(File.extname(z))))) rescue inner_err << "#{File.basename(z)}: #{$!.message}")
     end
     plog('scan', "ファイルスキャン開始：#{dir}"); pk = find_ext(dir, '.unitypackage')
     pk.each { plog('scan', "発見：パッケージファイル #{File.basename(_1)}") }

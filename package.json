@@ -1,6 +1,6 @@
 {
   "name": "upm",
-  "version": "0.2.1-beta",
+  "version": "0.2.2-beta",
   "description": "UPM - UnityPackage Manager (local desktop app)",
   "main": "main.js",
   "scripts": { "start": "electron ." },

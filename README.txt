@@ -10,7 +10,7 @@ UPM - Unity Package Manager（Windows x64）  バージョン 0.2.0 beta
     アンインストール時にデータを消すかを選べます（既定は残す）。
 - 開発用（このフォルダー）: UPM.exe をダブルクリック。Ruby（RubyInstaller）が PATH に必要です。sqlite3 gem は初回起動時に自動で入ります。
     データは UPM.exe と同じ場所の data フォルダー。ソースから動かす場合は start.bat（Node.js も必要）。
-- インストーラの作成: ruby installer\build.rb → dist\UPM-Setup-<バージョン>.exe（Inno Setup 6 が必要）
+- インストーラの作成: ruby installer\build.rb → dist\UPM-Setup-<バージョン>.exe（Inno Setup 6 と 7-Zip が必要。7-Zip はインストーラに同梱される）
 
 ■ 画面
 - 左上にメニュー [ File ] [ View ] [ Setting ] [ Exit ]、右上にタブ Assets / Information / Journal
@@ -38,6 +38,8 @@ UPM - Unity Package Manager（Windows x64）  バージョン 0.2.0 beta
 - File > ZIPを一括解凍・登録（ファイル選択 / フォルダー内すべて）
   格納先/<ZIP名>/ に展開（日本語ファイル名対応。ZIP 内の ZIP も1段展開）→ 中の .unitypackage を登録 → アセット名を読み取り → 整理
 - 解凍済みの ZIP はスキップ。オプションで元の ZIP を 格納先/_zip/ へ移動（移動できなくても失敗にはせず警告）
+- 解凍は 7-Zip で行います（インストーラ版は同梱。開発用はインストール済みの 7-Zip を使い、無ければ Windows 標準の機能）
+  長いパス・大きい ZIP にも対応し、解凍の進み具合（%）を Executing に表示。パスワード付きの ZIP は解凍せず ERROR（ZIP_PASSWORD_PROTECTED）
 - 展開済みのアプリ（.exe のあるフォルダー）・Unity プロジェクト・_zip / Unitypackage / AssetsFile / _internal などの中の ZIP は対象にしません
 
 ■ 整理

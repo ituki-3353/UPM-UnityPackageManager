@@ -666,3 +666,23 @@ files テーブル: 付属ファイル（path, name, asset, kind, size, mtime, p
   テスト用のデータはライブラリ P:/ の .upm.db を共有していたため。P:/.upm.db は integrity_check ok・128 件で問題なし。通常の使い方では起きない（強制終了が原因）。
 - PowerShell 5.1 は BOM なしの .ps1 を Shift_JIS として読み、日本語の文字列で構文エラーになった。開発ルール7の例外として、テスト用の realclick.ps1 は ASCII のみにした。
 - exe化: 0.2.1 beta。backup/2026-11-30_2 に変更前（0.2.0 beta）を退避、前々回の backup/2026-11-30_1/UPM.exe を削除。
+
+## 2026-11-30 0.2.2 beta ZIP の解凍を 7-Zip に任せる
+- 依頼: 「解凍処理を7Zipに代行して安定して解凍処理できるようにしてほしい」。
+- これまで: PowerShell から .NET の ZipFile.ExtractToDirectory（CP932 指定）。進捗が取れない・パスワード付きや壊れた ZIP の理由が分かりにくい・環境によっては長いパスに弱い。
+- 変更（upm.rb）:
+  - seven_zip: 7z.exe を探す。UPM_7Z（main.js が渡す同梱分）→ Program Files の 7-Zip → PATH。見つからなければ従来の PowerShell（.NET）で解凍（ログに表示）。
+  - unzip_7z: `7z x <zip> -o<dir> -y -mcp=932 -p<ダミー> -bso0 -bsp1 -bse2 -sccUTF-8`。
+    - -mcp=932: UTF-8 フラグの無い ZIP の名前は CP932 として読む（従来と同じ扱い）。UTF-8 フラグ付きは UTF-8 のまま。
+    - ダミーのパスワード: パスワード付き ZIP で 7-Zip が入力待ちにならないように。Wrong password → ZIP_PASSWORD_PROTECTED（手動で解凍してから登録するよう案内）。
+    - 進捗: -bsp1 の「NN%」を読み、prog の p（ファイル内の割合）として Executing に表示。
+    - 終了コード 1（警告）は失敗にせず警告として完了画面のエラー欄へ。2 以上は ZIP_FILE_UNPACK_FAILED（7-Zip のメッセージ付き）。
+  - unzip_to は警告の一覧を返すようにし、ZIP 本体・ZIP 内の ZIP の両方で warn に入れる。
+- main.js: インストーラ版で <exe>\7zip\7z.exe があれば UPM_7Z として Ruby に渡す。
+- インストーラ: build.rb が Program Files の 7-Zip（または SEVENZIP_DIR）から 7z.exe・7z.dll・License.txt を 7zip\ に同梱。7-Zip は GNU LGPL で再配布可（unRAR の部分は解凍のみのため問題なし、License.txt を同梱）。
+  build.rb の確認に「同梱の 7-Zip で日本語名の ZIP を作り、同梱の Ruby の upm.rb unzip で解凍・登録できるか」を追加。UPM.iss の InstallDelete / UninstallDelete に 7zip を追加。
+- 確認（7-Zip 26.02）: CP932（UTF-8 フラグ無し）・UTF-8 の日本語名 → 正しい名前で展開・登録・整理。パスワード付き → ZIP_PASSWORD_PROTECTED。途中で切れた ZIP → ZIP_FILE_UNPACK_FAILED（Unexpected end of archive）。
+  418 文字のパスを含む ZIP → 展開できた（この PC は従来の方法でも展開できたので、長いパスでの差はここでは確認できていない）。300MB の ZIP で進捗 32% → 60% → 85% を表示。7-Zip が無い場合 → 従来の方法で解凍。
+  インストーラ（dist/UPM-Setup-0.2.2-beta.exe）を作成し、build.rb の確認が通った（リリースはしていない）。
+- README.txt・初心者向け手順書.md に、7-Zip で解凍すること・パスワード付き ZIP の扱いを追記。
+- exe化: 0.2.2 beta。backup/2026-11-30_3 に変更前（0.2.1 beta）を退避、前々回の backup/2026-11-30_2/UPM.exe を削除。

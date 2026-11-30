@@ -48,6 +48,7 @@ Name: "desktopicon"; Description: "デスクトップにショートカットを
 ; 上書きインストール時、前のバージョンのアプリと Ruby を消してから入れ直す（データは %APPDATA% なので消えない）
 Type: filesandordirs; Name: "{app}\resources\app"
 Type: filesandordirs; Name: "{app}\ruby"
+Type: filesandordirs; Name: "{app}\7zip"
 
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -64,6 +65,7 @@ Filename: "{app}\UPM.exe"; Description: "UPM を起動する"; Flags: nowait pos
 ; Ruby が実行中に作るファイル（gem の書き込み確認など）も含めて消す
 Type: filesandordirs; Name: "{app}\ruby"
 Type: filesandordirs; Name: "{app}\resources"
+Type: filesandordirs; Name: "{app}\7zip"
 
 [Code]
 // アンインストールの最後に、データ（%APPDATA%\UPM）を消すか確認する。既定は「いいえ」（残す）
