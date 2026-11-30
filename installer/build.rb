@@ -6,11 +6,14 @@
 #      - Ruby（このビルドに使っている Ruby から、UPM の実行に必要な部分だけ: ruby.exe・標準ライブラリ・sqlite3・fiddle）
 #   2) 同梱した Ruby だけで動くかを確認（PATH や Ruby の環境変数を外して upm.rb を実行）
 #   3) Inno Setup のコンパイラ（ISCC.exe）で installer\UPM.iss をコンパイル
+#   過去の版を作り直すとき: UPM_APP_SRC=<その版のソース（git worktree など）> UPM_VER=<版> ruby installer\build.rb
+#     （Electron 本体・ライセンス・Ruby は今の環境のものを使い、アプリ部分だけをそのソースから入れる）
 require 'fileutils'; require 'json'; require 'rbconfig'; require 'open3'; require 'tmpdir'
 
 ROOT = File.expand_path('..', __dir__)
 DIST = File.join(ROOT, 'dist'); STAGE = File.join(DIST, 'stage')
-VER = JSON.parse(File.read(File.join(ROOT, 'package.json')))['version']
+SRC = File.expand_path(ENV['UPM_APP_SRC'] || ROOT) # アプリ部分（resources\app）のソース
+VER = ENV['UPM_VER'] || JSON.parse(File.read(File.join(SRC, 'package.json')))['version']
 def step(t) = puts("== #{t}")
 def cp(src, dst) = (FileUtils.mkdir_p(File.dirname(dst)); FileUtils.cp_r(src, dst))
 
@@ -31,9 +34,9 @@ cp(File.join(ROOT, 'LICENSE'), File.join(STAGE, 'LICENSE.txt'))
 
 # ---- アプリ（resources\app）: 現在のソースから ----
 APP = File.join(STAGE, 'resources', 'app')
-%w[main.js preload.js upm.rb README.txt].each { |f| cp(File.join(ROOT, f), File.join(APP, f)) }
-%w[public unity].each { |d| cp(File.join(ROOT, d), File.join(APP, d)) }
-pkg = JSON.parse(File.read(File.join(ROOT, 'package.json'))).reject { |k, _| %w[devDependencies scripts].include?(k) }
+%w[main.js preload.js upm.rb README.txt].each { |f| cp(File.join(SRC, f), File.join(APP, f)) }
+%w[public unity].each { |d| cp(File.join(SRC, d), File.join(APP, d)) }
+pkg = JSON.parse(File.read(File.join(SRC, 'package.json'))).reject { |k, _| %w[devDependencies scripts].include?(k) }.merge('version' => VER)
 File.write(File.join(APP, 'package.json'), JSON.pretty_generate(pkg))
 
 # ---- Ruby（必要な部分だけ）----

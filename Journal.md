@@ -635,3 +635,18 @@ files テーブル: 付属ファイル（path, name, asset, kind, size, mtime, p
     backup/2026-11-29（0.8.5、resources_app のみ）以前の古いバックアップには exe が無いので残している。
   - GitHub に公開済みの Release / タグ v0.8.7 は、ユーザーに確認してから扱う（公開済みのものを消すのは元に戻せないため）。
 - exe化: 0.2.0 beta（resources/app へ反映）。
+
+## 2026-11-30 GitHub のタグ・Release を v0.1.0 に付け直し（ユーザーの指示「つけ直して整合性を保って」）
+- 公開済みの Release / タグ v0.8.7 を、新しい番号の 0.1.0 にした。
+  - タグ v0.1.0 を、旧 v0.8.7 と同じコミット d6b2a5d に付けて push。
+  - Release「UPM 0.1.0」を作成。説明として、旧 v0.8.7 を付け直したもの・中身は同じ・次は 0.2.0 beta、インストール方法、主な機能を記載。
+  - 添付: UPM-Setup-0.1.0.exe と 初心者向け手順書.md（ファイル名は UPM-Guide-ja.md、表示名は日本語）。手順書の対象バージョンとインストーラ名は 0.1.0 にしたもの。
+  - 旧 Release v0.8.7 とタグ v0.8.7 を削除（GitHub とローカルの両方）。
+- 整合性（考察）: インストーラの中身の表示（アンインストール一覧の版、exe のファイルバージョン、resources/app/package.json）も 0.1.0 にするため、
+  旧 v0.8.7 のインストーラは使わず、d6b2a5d のソースから 0.1.0 として作り直した。
+  - build.rb に UPM_APP_SRC（アプリ部分のソースのフォルダー）と UPM_VER（版）を追加。git worktree で d6b2a5d を取り出して作成し、作成後に worktree は削除。
+  - 作った exe のファイルバージョン・製品バージョンが 0.1.0 であることを確認。
+  - タグ v0.1.0 のソースの package.json と Journal.md には旧番号 0.8.7 が残る（過去のコミットは書き換えない）。Release の説明にそのことを書いた。
+- ローカル: dist の UPM-Setup-0.8.6.exe / 0.8.7.exe を削除。UPM-Setup-0.8.6.exe.zip は自分（Claude）が作ったものではないので残した。
+- 途中で Release の作成が TLS handshake timeout で失敗し、タグの push も通っていなかった（-q で気づきにくかった）。push をやり直して確認してから Release を作成した。
+- アプリ本体は変えていない（build.rb・Develop.md・Journal.md のみ）ので、exe化・版の更新はしていない。
