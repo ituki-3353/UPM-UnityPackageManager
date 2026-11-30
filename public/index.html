@@ -174,7 +174,6 @@ body.fw>dialog.fill>.wb{flex:1;min-height:0;max-height:none!important}
 .spbar{position:absolute;left:0;right:0;bottom:0;height:22px;border-top:2px solid var(--ln)}.spbar i{display:block;height:100%;width:0;background:var(--ln);transition:width .3s}
 </style></head><body>
 <div id=splash><div class=spc><div class=lg><b>UPM</b><span>Unity Package Manager</span></div><div class=spl>Now Loading</div><div class=spin></div></div><div id=spt>System Loading…</div><div class=spbar><i id=spb></i></div></div>
-<div id=wc><button title="最小化" onclick="api('win',{do:'min'})">―</button><button title="最大化 / 元に戻す" onclick="api('win',{do:'max'})">☐</button><button class=cl title="閉じる" onclick="api('quit')">✕</button></div>
 <header>
  <div class=brand>
   <div class=logo><b>UPM</b><span>Unity Package Manager</span></div>
@@ -196,6 +195,8 @@ body.fw>dialog.fill>.wb{flex:1;min-height:0;max-height:none!important}
  </div>
  <nav><button id=tab-a class=on onclick="tabTo('a')">Assets</button><button id=tab-i onclick="tabTo('i')">Information</button><button id=tab-j onclick="tabTo('j')">Journal</button></nav>
 </header>
+<!-- 右上の ― ☐ ✕: header（drag）より後ろに置く。ドラッグ領域は HTML の順に重ねて計算されるため、前に置くと no-drag が header の drag に上書きされ、実際のマウスでは押せない -->
+<div id=wc><button title="最小化" onclick="api('win',{do:'min'})">―</button><button title="最大化 / 元に戻す" onclick="api('win',{do:'max'})">☐</button><button class=cl title="閉じる" onclick="api('quit')">✕</button></div>
 
 <!-- Assets -->
 <div class="page on" id=pg-a><div class=col>

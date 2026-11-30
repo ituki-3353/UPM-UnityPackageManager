@@ -650,3 +650,19 @@ files テーブル: 付属ファイル（path, name, asset, kind, size, mtime, p
 - ローカル: dist の UPM-Setup-0.8.6.exe / 0.8.7.exe を削除。UPM-Setup-0.8.6.exe.zip は自分（Claude）が作ったものではないので残した。
 - 途中で Release の作成が TLS handshake timeout で失敗し、タグの push も通っていなかった（-q で気づきにくかった）。push をやり直して確認してから Release を作成した。
 - アプリ本体は変えていない（build.rb・Develop.md・Journal.md のみ）ので、exe化・版の更新はしていない。
+
+## 2026-11-30 0.2.1 beta メインウィンドウが ✕ ボタンで閉じない
+- 報告: 「メインウィンドウがバツボタンで閉じない」。
+- 調査（考察）:
+  - CDP（Input.dispatchMouseEvent / click()）で ✕ を押すと閉じる。Setting・Information・ERROR・CONFIRM を開いた状態でも閉じる。→ 処理（api('quit') → app.quit()）自体は正常。
+  - CDP の入力は OS のヒットテスト（ドラッグ領域・リサイズ枠・モーダル）を通らないので、Windows の実際のマウス入力（SetCursorPos + mouse_event）で試すテスト（scratchpad の closetest.js / realclick.ps1）を作った。
+    → ✕・☐・― のどれを押しても、ページに mousedown すら届かない（ウィンドウ中央のクリックは届く）。再現。
+  - 切り分け: ボタンを 40px 下へずらしても届かない（上端のリサイズ枠ではない）。header の -webkit-app-region:drag を外すと閉じる。→ ドラッグ領域が原因。
+  - 原因: 右上のボタン（#wc、position:fixed、no-drag）が HTML で header（drag）より前にあった。Chromium はドラッグ領域を HTML の順に重ねて計算するため、後ろの header の drag が #wc の no-drag を上書きし、
+    クリックがウィンドウの移動（タイトルバー扱い）として OS に取られていた。v0.8.0（旧番号）で枠なしにしたときからの不具合と考えられる（ダブルクリックで最大化されるだけで、ボタンは効かなかったはず）。
+- 修正: public/index.html の #wc を </header> の直後へ移動（理由をコメントに記載）。
+- 確認: 実際のマウス入力で ✕ → アプリが終了（code 0）、― → 最小化（click が届き document.hidden=true）。
+- テスト中に気づいたこと: 強制終了したテスト用インスタンスの直後に別のインスタンスを起動したとき、スキャンで Ruby のエラー（DB のロックと思われる）がステータス欄に出た。
+  テスト用のデータはライブラリ P:/ の .upm.db を共有していたため。P:/.upm.db は integrity_check ok・128 件で問題なし。通常の使い方では起きない（強制終了が原因）。
+- PowerShell 5.1 は BOM なしの .ps1 を Shift_JIS として読み、日本語の文字列で構文エラーになった。開発ルール7の例外として、テスト用の realclick.ps1 は ASCII のみにした。
+- exe化: 0.2.1 beta。backup/2026-11-30_2 に変更前（0.2.0 beta）を退避、前々回の backup/2026-11-30_1/UPM.exe を削除。
