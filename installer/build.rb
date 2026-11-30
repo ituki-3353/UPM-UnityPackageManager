@@ -86,7 +86,7 @@ abort 'Inno Setup 6 が見つかりません（winget install JRSoftware.InnoSet
 step "Inno Setup でインストーラを作成します（#{iscc}）"
 size = Dir[File.join(STAGE, '**', '*')].select { File.file?(_1) }.sum { File.size(_1) }
 puts "  配布ファイル: #{Dir[File.join(STAGE, '**', '*')].count { File.file?(_1) }} 個 / #{(size / 1024.0**2).round(1)} MB"
-o, st = Open3.capture2e(iscc, "/DAppVer=#{VER}", "/DStage=#{STAGE}", "/O#{DIST}", File.join(__dir__, 'UPM.iss'))
+o, st = Open3.capture2e(iscc, "/DAppVer=#{VER}", "/DAppNum=#{VER[/\A\d+(\.\d+)*/]}","/DStage=#{STAGE}", "/O#{DIST}", File.join(__dir__, 'UPM.iss'))
 abort "ISCC が失敗しました:\n#{o}" unless st.success?
 FileUtils.rm_rf(STAGE) unless ENV['KEEP_STAGE'] # 集めたファイル（約260MB）は消す。残す場合は KEEP_STAGE=1
 out = File.join(DIST, "UPM-Setup-#{VER}.exe")

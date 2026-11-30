@@ -6,6 +6,10 @@
 #ifndef AppVer
   #define AppVer "0.0.0"
 #endif
+#ifndef AppNum
+  ; ファイルのバージョン情報は数字だけ（0.2.0-beta → 0.2.0）
+  #define AppNum "0.0.0"
+#endif
 #ifndef Stage
   #define Stage "..\dist\stage"
 #endif
@@ -16,7 +20,7 @@ AppName=UPM - Unity Package Manager
 AppVersion={#AppVer}
 AppVerName=UPM - Unity Package Manager {#AppVer}
 AppPublisher=UPM
-VersionInfoVersion={#AppVer}
+VersionInfoVersion={#AppNum}
 DefaultDirName={autopf}\UPM
 DefaultGroupName=UPM
 DisableProgramGroupPage=yes

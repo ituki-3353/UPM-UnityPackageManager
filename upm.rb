@@ -169,7 +169,7 @@ end
 def find_ext(root, ext, on_dir: nil) = walk(root, on_dir: on_dir, &SCAN_SKIP).filter_map { |r, dir| File.join(root, r) if !dir && !r.split('/').last.start_with?('.') && r.downcase.end_with?(ext) }
 
 # ZIP の一括解凍・ZIP 内 ZIP の展開で対象にする .zip を集める → [対象, 対象外にした数]
-#   v0.8.7: 展開済みのアプリの部品まで解凍・移動していた（例: VRCPet/_internal/base_library.zip。Python 製アプリの本体の一部で、
+#   以前は展開済みのアプリの部品まで解凍・移動していた（例: VRCPet/_internal/base_library.zip。Python 製アプリの本体の一部で、
 #   動かすとアプリが壊れる。使用中なら Permission denied で IMPORT_FAILED）。次の場所の .zip は対象にしない
 #   - .exe があるフォルダー以下（アプリ）。ただし探し始めたフォルダーの直下（ダウンロードフォルダーなど）は除く
 #   - Unity プロジェクト（ProjectSettings があるフォルダー）以下
@@ -292,7 +292,7 @@ def att_dir(p, root, others)
 end
 
 # ファイルを移動して、実際の移動先を返す
-#   ネットワークドライブでは、サーバー側で移動が済んでいるのにエラーが返ることがある（v0.8.0 で P:/ の整理中に多発）。
+#   ネットワークドライブでは、サーバー側で移動が済んでいるのにエラーが返ることがある（P:/ の整理中に多発）。
 #   エラーでも「元が無く、移動先がある」なら成功とみなす。一時的な失敗は少し待って最大 3 回試す。別ドライブ間はコピー + 削除
 def move_file(from, to)
   FileUtils.mkdir_p(File.dirname(to)); to = uniq_path(to)
@@ -676,7 +676,7 @@ when 'unzip' # 1件ずつ: <dest>/<zip名>/ へ展開 → 中の .zip も1段展
     prog('パッケージ情報登録', nil, nil, dir, '登録', force: true) unless pk.empty?
     pk.each { |f| register(f, '', "ZIP: #{File.basename(zip)}") }
     if a['move_zip'] # 元ZIPを <dest>/_zip/ へ格納
-      # 失敗しても（使用中・権限なしなど）解凍と登録は済んでいるので、インポートは失敗にせず警告にする（v0.8.7）
+      # 失敗しても（使用中・権限なしなど）解凍と登録は済んでいるので、インポートは失敗にせず警告にする
       begin
         to = move_file(zip, File.join(File.expand_path(a['dest']), '_zip', File.basename(zip))); plog('unzip', "元の ZIP を移動：#{zip} → #{to}")
       rescue => e
