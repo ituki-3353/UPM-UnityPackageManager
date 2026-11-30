@@ -1,0 +1,25 @@
+# 個人データ（設定・登録したライブラリ・操作履歴）
+data/
+# 依存・生成物・バックアップ
+node_modules/
+dist/
+backup/
+resources/
+*.upm.db
+.upm.db
+
+# Electron 本体（UPM.exe は electron.exe の名前を変えたもの。npm install で node_modules/electron/dist に入る）
+UPM.exe
+*.pak
+*.dll
+*.bin
+*.dat
+version
+vk_swiftshader_icd.json
+locales/
+LICENSES.chromium.html
+
+# その他
+.claude/
+*.log
+Thumbs.db

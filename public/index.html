@@ -1,0 +1,817 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UPM - Unity Package Manager</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+/* v0.8.0 UI: UI-Samples/スライド1〜10 の設計（黒背景・白線・枠なしの本体と、本体の外へも動かせるウィンドウ） */
+:root{--z:15px;--bg:#262626;--fg:#f2f2f2;--ln:#fff;--dim:#a6a6a6;--sel:#15501f;--selb:#0d2c38;--red:#ff1a1a;--hov:#2f2f2f;--grn:#3fc24a;--en:Bahnschrift,"Segoe UI","Yu Gothic UI",sans-serif}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:var(--z)/1.55 "Yu Gothic UI","Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none}
+button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0}
+a{cursor:pointer}
+/* ---- ヘッダー（枠なしの本体: ヘッダーの空いている所をドラッグで移動、ダブルクリックで最大化） ---- */
+header{display:flex;align-items:flex-start;gap:40px;padding:26px 38px 0 28px;flex-shrink:0;-webkit-app-region:drag}
+.menu .m,nav,#wc{-webkit-app-region:no-drag}
+.brand{flex:0 1 782px;min-width:0}
+.logo{border-bottom:2px solid var(--ln);padding:4px 12px 10px;font-family:var(--en);line-height:1;white-space:nowrap;overflow:hidden}
+.logo b{display:block;font-weight:600;font-size:28px;letter-spacing:.55em}
+.logo span{display:block;font-size:17px;letter-spacing:.32em;margin-top:5px}
+.menu{display:flex;gap:24px;padding:7px 8px 0;font-size:.93em;align-items:center}
+.m{position:relative}.m>button{white-space:nowrap;padding:2px 0}.m>button:hover{text-decoration:underline}
+.dd{display:none;position:absolute;top:100%;left:0;background:var(--bg);border:2px solid var(--ln);z-index:30;min-width:290px;padding:4px 0}
+.m:hover .dd{display:block}
+.dd button{display:block;width:100%;text-align:left;padding:5px 14px 5px 28px;white-space:nowrap;position:relative}.dd button:hover{background:var(--sel)}
+.dd button.on::before{content:'✓';position:absolute;left:10px}
+.dd hr{border:0;border-top:1px solid #555;margin:4px 0}
+#st{margin-left:auto;font-size:.85em;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+nav{margin-left:auto;display:flex;gap:26px;border-bottom:2px solid var(--ln);padding:0 44px 3px 10px;flex-shrink:0}
+nav button{font:300 25px/1.3 var(--en);position:relative}
+nav button.on::after{content:'';position:absolute;left:0;right:0;bottom:-12px;height:2px;background:var(--ln)}
+/* 右上の 最小化 / 最大化 / 閉じる（UI 案には無いが、枠なしにしたため追加） */
+#wc{position:fixed;top:0;right:0;display:flex;z-index:150}
+#wc button{width:40px;height:24px;font:12px/24px "Segoe UI",sans-serif;color:var(--dim)}#wc button:hover{background:#3a3a3a;color:var(--fg)}#wc button.cl:hover{background:#c42b1c;color:#fff}
+/* ---- ページ ---- */
+.page{flex:1;min-height:0;display:none;padding:30px 38px 18px}.page.on{display:flex}
+.col{flex:0 1 718px;min-width:0;display:flex;flex-direction:column;min-height:0}
+h2{font:300 27px/1.2 var(--en);margin:0;padding:0 2px 2px;border-bottom:2px solid var(--ln);display:flex;align-items:flex-end;gap:12px;flex-shrink:0}
+h2{white-space:nowrap}h2 small{font:.6em "Yu Gothic UI",sans-serif;margin-left:auto;color:var(--dim);padding-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tools{display:flex;gap:14px;align-items:center;margin:8px 4px 0;flex-shrink:0}
+.tools input,.tools select{background:transparent;color:var(--fg);border:0;border-bottom:1px solid #777;font:inherit;font-size:.9em;padding:2px 4px;outline:0}
+.tools input:focus{border-bottom-color:var(--ln)}
+select option{background:var(--bg);color:var(--fg)}
+.bk{font-size:.9em;white-space:nowrap}.bk::before{content:'[ '}.bk::after{content:' ]'}.bk:hover{text-decoration:underline}
+/* ---- 一覧（独自スクロールバー: 縦線 + 丸つまみ） ---- */
+.lst{display:flex;flex:1;min-height:0;margin-top:12px}
+.sc{flex:1;min-width:0;overflow-y:auto;scrollbar-width:none}.sc::-webkit-scrollbar{display:none}
+.sb{width:16px;margin-left:14px;position:relative;cursor:pointer;flex-shrink:0}
+.sb::before{content:'';position:absolute;left:7px;top:0;bottom:0;width:2px;background:var(--ln)}
+.sb i{position:absolute;left:2px;top:16px;width:12px;height:12px;border:2px solid var(--ln);border-radius:50%;background:var(--bg)}
+.row{display:grid;grid-template-columns:30px minmax(0,1fr) 132px 112px;align-items:center;min-height:2.25em;padding:0 6px;border:2px solid transparent;cursor:pointer}
+.row>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row:hover{background:var(--hov)}.row.cur{background:var(--sel);border-color:var(--selb)}
+.row.hd{font-size:1.25em;cursor:default;position:sticky;top:0;background:var(--bg);z-index:1;min-height:1.9em}
+.row.miss{opacity:.4}.row.hid{opacity:.55;font-style:italic}
+input.ck{appearance:none;width:14px;height:14px;border:3px solid var(--ln);background:var(--bg);margin:0;cursor:pointer;vertical-align:middle;display:block}
+input.ck:checked{background:var(--ln);box-shadow:inset 0 0 0 2px var(--bg)}
+.bd{font-size:.7em;border:1px solid currentColor;padding:0 4px;margin-left:8px;vertical-align:2px;color:var(--dim);font-style:normal}.bd.dlc{color:#6cf}.bd.dup{color:#fc6}
+.fav{color:#ffd24a;margin-right:6px}
+.empty{padding:12px 8px;color:var(--dim)}
+.pp{font-size:.75em;color:var(--dim);margin-left:12px}
+/* ---- ウィンドウ（Information など。開くと OS の子ウィンドウになり、本体の外へも移動できる） ---- */
+dialog.win{background:var(--bg);color:var(--fg);border:2px solid var(--ln);padding:0;max-width:94vw;max-height:calc(100vh - 40px)}
+.tb{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:2px solid var(--ln);padding:2px 6px 2px 8px;font-size:.9em}
+.x{width:17px;height:17px;background:var(--red)!important;flex-shrink:0}.x:hover{outline:1px solid var(--ln)}
+.wb{padding:16px 20px}
+.ig{display:grid;grid-template-columns:minmax(0,1fr) 2px 212px;gap:0 18px;padding:18px 16px 18px 26px;scrollbar-width:thin;scrollbar-color:var(--ln) var(--bg)}
+.vl{background:var(--ln)}
+.inf{user-select:text;min-width:0}.inf h3{font:300 25px/1.2 var(--en);margin:0;overflow-wrap:anywhere}
+.inf .s{font-size:.8em;line-height:1.5;overflow-wrap:anywhere}.inf .s p{margin:0 0 1.1em}
+.lk{font-size:.9em;margin-left:4px;white-space:nowrap}.lk:hover,.lk2:hover{text-decoration:underline}
+.ops b{display:block;font-weight:400;margin:4px 0 10px}
+.ob{display:block;width:192px;border:2px solid var(--ln)!important;padding:4px 0!important;margin:0 0 14px;text-align:center}
+.ob:hover{background:var(--sel)}.ob.red{color:var(--red);font-weight:700;margin-top:34px}
+#sw .wb{display:flex;padding:12px 10px 12px 14px}
+.fl>div{font-size:.8em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px;line-height:1.55}
+.fl>div::before{content:'';display:inline-block;width:9px;height:9px;border:2px solid var(--ln);margin-right:9px;vertical-align:-1px}
+.fl>div.op{cursor:pointer}.fl>div.op:hover{background:var(--hov)}.fl small{color:var(--dim);margin-right:8px}
+.vr{display:grid;grid-template-columns:minmax(0,1.3fr) 80px minmax(0,1.6fr) 76px 150px;gap:10px;padding:3px 6px;cursor:pointer;font-size:.85em;border:2px solid transparent}
+.vr>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vr:hover{background:var(--hov)}.vr.cur{background:var(--sel);border-color:var(--selb)}.vr.hd{color:var(--dim);cursor:default;background:none}
+.win label.t{display:block;font-size:.85em;color:var(--dim);margin-top:4px}
+.win input:not(.ck),.win textarea,.win select{width:100%;background:#1c1c1c;color:var(--fg);border:1px solid #777;padding:5px;font:inherit;margin:3px 0 10px;outline:0}
+.win input:focus,.win textarea:focus{border-color:var(--ln)}
+.btns{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}.btns button{border:2px solid var(--ln);padding:3px 18px}.btns button:hover{background:var(--sel)}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto 22px;gap:10px;align-items:center;padding:3px 4px;font-size:.9em}.srow:hover{background:var(--hov)}
+.srow>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.srow a{color:var(--red)}
+.win h4{font-weight:400;margin:14px 0 4px;border-bottom:1px solid #666;padding-bottom:2px}.win h4:first-child{margin-top:0}
+/* 子ウィンドウの中: ウィンドウいっぱいに表示。タイトルバーをドラッグで移動 */
+body.fw{display:block;margin:0;overflow:hidden;background:var(--bg)}
+body.fw>dialog.win{position:static;inset:auto;margin:0;width:100%!important;max-width:none;max-height:none;display:flex;flex-direction:column}
+body.fw>dialog.win.fill,body.fw>dialog.win.cap{height:100vh}
+body.fw .tb{-webkit-app-region:drag;flex-shrink:0;cursor:default}body.fw .tb .x{-webkit-app-region:no-drag}
+body.fw>dialog.cap>:not(.tb){flex:1;min-height:0;overflow:auto}
+body.fw>dialog.fill>.wb{flex:1;min-height:0;max-height:none!important}
+/* ---- Information ページ ---- */
+.cols{display:flex;gap:56px;width:100%;min-height:0}
+.cols>.col:last-child{flex:1 1 420px}
+.sub{font-size:1.2em;margin:16px 0 0 10px}
+.big{font:300 1.75em/1.3 var(--en);margin:0 0 4px 22px}
+.lab{margin:14px 0 0 10px}
+.note{font-size:.8em;color:var(--dim);margin:12px 0 0 10px}
+.gbtn{display:block;border:2px solid var(--ln);width:192px;padding:5px 0;margin:6px 0 0 4px;font-size:.82em;text-align:center}.gbtn:hover{background:var(--sel)}
+/* Information の左列: 縦に収まらないときは列ごとスクロール（Data Information のボタンが隠れないように） */
+.col.ic{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#888 var(--bg)}.col.ic>*{flex-shrink:0}
+/* ---- Explorer（UI-Samples/Epx.png）: 左=ドライブと現在のフォルダーまでの道筋 / 右=ファイル一覧 ---- */
+.exw{display:flex;flex:1;min-height:0;margin-right:80px}
+.exl{flex:0 0 310px;display:flex;flex-direction:column;min-height:0;padding:0 26px 0 0;border-right:2px solid var(--ln)}
+.exr{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;padding-left:26px}
+.exw .row{min-height:2.1em}.exl .row{grid-template-columns:30px minmax(0,1fr)}.exl .row.on{border-color:var(--grn)}
+.exl .row.ch{grid-template-columns:minmax(0,1fr);font-size:.88em;min-height:1.8em}.exl .row.ch.on{border-color:transparent;color:var(--grn)}
+.exl input.ck,.exw .row.fo input.ck{pointer-events:none}
+.expath{font-size:.85em;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:text;margin:12px 4px 0 6px;flex-shrink:0}
+.exw .row.fo>div:nth-child(2)::after{content:' \\';color:var(--dim)}
+.exw .row.pk{color:#9fd8ff}
+/* SELECT（ファイル / フォルダーの選択。Explorer と同じ作り） */
+#pkw .pkb{display:flex;flex-direction:column;padding:12px 16px 14px}
+#pkw .exw{margin:0}#pkw .exl{flex-basis:230px;padding-right:18px}#pkw .exr{padding-left:18px}
+.pkh{font-size:1.1em;margin:0 0 4px 2px;flex-shrink:0}
+.pkf{display:flex;gap:12px;align-items:center;margin-top:10px;flex-shrink:0}.pkf .okb{width:auto;min-width:110px;padding:3px 14px!important;margin:0}
+.pks{flex:1;min-width:0;font-size:.82em;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pks.ng{color:#fc6}
+/* ---- File Graph（UI-Samples/S-00, S-01） ---- */
+.gl{margin:0 0 30px}
+.gbar{display:flex;height:186px;border:2px solid var(--ln);margin:22px 0 0}
+.gseg{min-width:156px;display:flex;flex-direction:column;justify-content:center;align-items:center;border-left:2px solid var(--ln);position:relative;cursor:pointer;overflow:hidden;padding:0 4px;text-align:center}
+.gseg:first-child{border-left:0}.gseg b{font-weight:400;font-size:1.3em;white-space:nowrap}.gseg i{font-style:normal;font-size:.95em;white-space:nowrap}
+.gseg.pkg{background:#993300}.gseg.asset,.gseg.other{background:#006699}.gseg.free{background:var(--bg)}
+.gseg:hover{filter:brightness(1.12)}.gseg.on{outline:5px solid var(--grn);outline-offset:-3px;z-index:1}
+.gdet{position:relative;min-height:60px;margin:0 0 0 -2px}
+.gdet .hint{padding:38px 0 0 0}
+.gcn{position:absolute;border:0 solid var(--grn)}
+.gh{margin:0 0 0 30px;padding:62px 0 4px 10px;border-bottom:3px solid var(--grn);width:420px;font-size:1.2em}
+.gtx{font-size:.85em;margin:14px 0 0 4px;line-height:1.4}
+.row.pr{grid-template-columns:30px minmax(0,1fr)}
+.row.ln{grid-template-columns:minmax(0,1fr) 70px}
+.row.li{grid-template-columns:30px minmax(0,1fr) 80px 96px;font-size:.92em}
+.row.li button{width:26px}.row.li button:hover{color:var(--a,#ffd24a)}
+.row.jr{grid-template-columns:180px 130px minmax(0,1fr);font-size:.9em;cursor:default;min-height:1.9em}
+/* ---- Executing（UI-Samples/スライド6〜9）: 見出し・進捗・手順の一覧・手順ごとのログ・完了画面 ---- */
+.xb{padding:12px 14px 8px}
+.xh{font-size:24px;line-height:1.25}
+.xn{font-size:.9em;margin:1px 0 0 3px;min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbar{height:34px;border:2px solid var(--ln);margin:12px 34px 0 8px;position:relative;overflow:hidden}
+.pbar i{position:absolute;left:0;top:0;bottom:0;background:var(--ln);transition:width .15s}
+.pbar.ind i{width:24%!important;animation:ind 1.3s linear infinite;transition:none}
+@keyframes ind{from{left:-24%}to{left:100%}}
+.xg{display:grid;grid-template-columns:232px 2px minmax(0,1fr);gap:0 12px;margin-top:20px;height:184px}
+.xs button{display:block;width:100%;text-align:left;padding:0 0 0 34px;border:2px solid transparent;margin-bottom:3px;line-height:1.48}
+.xs button.on{border-color:var(--grn)}.xs button.vw{background:var(--hov)}.xs button:hover{background:var(--hov)}
+.xr{min-width:0;display:flex;flex-direction:column}
+.xrt{font-size:1.02em;line-height:1.3}
+.xcur{font-size:.68em;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:9px;min-height:1.3em}
+.xl{flex:1;min-height:0;overflow:auto;font-size:.7em;line-height:1.38;padding-left:9px;user-select:text;scrollbar-width:thin;scrollbar-color:#888 var(--bg)}
+.xl div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.xl .h{font-size:1.45em;margin:8px 0 1px -9px;white-space:normal}.xl .h:first-child{margin-top:0}.xl .er{color:#fc6}
+.okb{border:2px solid var(--ln)!important;padding:1px 0!important;width:90px}.okb:hover{background:var(--sel)}
+#xok .okb{margin:8px 0 0 10px}
+.xf{font-size:.72em;margin:4px 0 0 8px;min-height:1.3em}
+/* ---- ERROR（UI-Samples/スライド10） ---- */
+.eb{padding:14px 26px 14px}
+.eh{font-size:24px;line-height:1.3}
+.er{font-size:.85em;margin:1px 0 0 2px}
+.ed{font-size:.72em;color:var(--dim);margin:6px 0 0 2px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:7.5em;overflow:auto}
+.ec{margin:10px 0 0;font-size:.9em;user-select:text}
+.eb .okb{margin:8px 0 0 -4px;width:68px;padding:3px 0!important}
+/* ---- CONFIRM（確認。ERROR と同じ作り。OS 標準の確認ダイアログの代わり） ---- */
+.qm{font-size:.8em;margin:8px 0 0 2px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:52vh;overflow:auto;scrollbar-width:thin;scrollbar-color:#888 var(--bg)}
+.qb{display:flex;gap:14px;margin:14px 0 0 -4px}.qb .okb{width:auto;min-width:96px;padding:3px 14px!important;margin:0}
+.qb .okb.dg{color:var(--red);font-weight:700}
+/* ---- 起動画面（UI-Samples/スライド1・2） ---- */
+#splash{position:fixed;inset:0;background:var(--bg);z-index:200;display:flex;align-items:center;justify-content:center;-webkit-app-region:drag;transition:opacity .35s}
+#splash.out{opacity:0;pointer-events:none}
+.spc{display:flex;flex-direction:column;align-items:center;margin-top:24px}
+.spc .lg{font-family:var(--en);line-height:1;text-align:center;white-space:nowrap}
+.spc .lg b{display:block;font-weight:600;font-size:26px;letter-spacing:.55em;margin-right:-.55em}
+.spc .lg span{display:block;font-size:19px;letter-spacing:.32em;margin:9px -.32em 0 0}
+.spl{margin-top:52px;font-size:.95em}
+.spin{width:64px;height:64px;margin-top:14px;border-radius:50%;background:conic-gradient(transparent 0 18%,#fff);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+#spt{position:absolute;left:10px;bottom:28px;font-size:.95em}
+.spbar{position:absolute;left:0;right:0;bottom:0;height:22px;border-top:2px solid var(--ln)}.spbar i{display:block;height:100%;width:0;background:var(--ln);transition:width .3s}
+</style></head><body>
+<div id=splash><div class=spc><div class=lg><b>UPM</b><span>Unity Package Manager</span></div><div class=spl>Now Loading</div><div class=spin></div></div><div id=spt>System Loading…</div><div class=spbar><i id=spb></i></div></div>
+<div id=wc><button title="最小化" onclick="api('win',{do:'min'})">―</button><button title="最大化 / 元に戻す" onclick="api('win',{do:'max'})">☐</button><button class=cl title="閉じる" onclick="api('quit')">✕</button></div>
+<header>
+ <div class=brand>
+  <div class=logo><b>UPM</b><span>Unity Package Manager</span></div>
+  <div class=menu>
+   <div class=m><button>[ File ]</button><div class=dd>
+    <button onclick=addLib()>フォルダー / ドライブを追加…</button><button onclick=addFile()>ファイルを追加…</button><button onclick=rescan()>再スキャン</button><hr>
+    <button onclick="unzipFlow('file')">ZIPを一括解凍・登録（ファイル選択）…</button><button onclick="unzipFlow('folder')">ZIPを一括解凍・登録（フォルダー内すべて）…</button><button onclick=organizeFlow()>整理を実行（Unitypackage / AssetsFile へ）…</button><hr>
+    <button onclick=selAll(1)>すべて選択</button><button onclick=selAll(0)>選択解除</button><button onclick=moveSel()>選択をフォルダーへ移動…</button><button onclick=toList()>選択をUnity用リストに追加…</button><button onclick=copyPaths()>選択のパスをコピー</button><hr>
+    <button onclick=purge()>見つからないファイルを一覧から一括削除…</button></div></div>
+   <div class=m><button>[ View ]</button><div class=dd>
+    <button onclick=zoom(1)>拡大 ＋</button><button onclick=zoom(-1)>縮小 －</button><hr>
+    <button id=t-miss onclick="miss=!miss;render()">見つからないファイルを表示</button><button id=t-fav onclick="favOnly=!favOnly;render()">お気に入りのみ表示</button><button id=t-dup onclick="dupOnly=!dupOnly;render()">重複のみ表示</button><button id=t-dupall onclick="dupAll=!dupAll;render()">重複をすべて表示（オフ: 最新のみ）</button><button id=t-hid onclick="showHid=!showHid;render()">「リストから削除」した項目を表示</button></div></div>
+   <div class=m><button>[ Setting ]</button><div class=dd>
+    <button onclick=openSet()>ライブラリ・移動先フォルダーの管理…</button><hr>
+    <button onclick=installCs()>Unityプロジェクトに拡張(.cs)を導入…</button><button onclick=updateCs()>導入済みプロジェクトをすべて更新</button><button onclick="tabTo('i')">Unity用リストの管理（Information）</button></div></div>
+   <div class=m><button onclick="api('quit')">[ Exit ]</button></div>
+   <span id=st></span>
+  </div>
+ </div>
+ <nav><button id=tab-a class=on onclick="tabTo('a')">Assets</button><button id=tab-i onclick="tabTo('i')">Information</button><button id=tab-j onclick="tabTo('j')">Journal</button></nav>
+</header>
+
+<!-- Assets -->
+<div class="page on" id=pg-a><div class=col>
+ <h2>Manage Assets<small id=cnt></small></h2>
+ <div class=tools><input id=q placeholder="検索（名前・タグ・メモ）" style="flex:1" oninput="clearTimeout(window.T);T=setTimeout(load,200)"><select id=lib onchange=load() style="width:240px"></select></div>
+ <div class=lst><div class=sc id=asc><div class="row hd"><div></div><div>アセット名</div><div>日付</div><div>バージョン</div></div><div id=rows></div></div><div class=sb id=abar><i></i></div></div>
+</div></div>
+
+<!-- Information -->
+<div class=page id=pg-i><div class=cols>
+ <div class="col ic">
+  <h2>Projects</h2>
+  <div class=sub>Bridged Unity Project</div>
+  <div class=lst style="flex:0 0 auto;height:180px;margin-top:4px"><div class=sc id=psc></div><div class=sb id=pbar><i></i></div></div>
+  <div class=tools style="margin-top:6px"><a class=bk onclick=installCs()>プロジェクトに導入…</a><a class=bk onclick=updProj()>選択を更新</a><a class=bk onclick=updateCs()>すべて更新</a><a class=bk onclick=rmProj()>選択を一覧から外す</a></div>
+  <h2 style="margin-top:22px">Data Information</h2>
+  <div id=dinfo></div>
+  <a class=gbtn onclick="tabTo('g')">ファイルグラフを表示</a><a class=gbtn onclick=openLib()>ファイルエクスプローラ</a>
+ </div>
+ <div class=col>
+  <h2>Unity Lists<small>Unity の Tools &gt; UPM UnityPackage Manager で使用</small></h2>
+  <div class=sc id=lt style="flex:0 0 auto;max-height:150px;margin-top:10px"></div>
+  <div class=tools id=lops></div>
+  <div class=lst><div class=sc id=lsc></div><div class=sb id=lbar><i></i></div></div>
+ </div>
+</div></div>
+
+<!-- File Graph（Information の「ファイルグラフを表示」） -->
+<div class=page id=pg-g><div class=col style="flex:1 1 auto;max-width:1240px">
+ <h2 style="margin-right:120px">File Graph<small><a class=bk onclick="tabTo('i')">Information に戻る</a></small></h2>
+ <div id=gsc style="flex:1;min-height:0;overflow:auto;overflow-x:hidden;padding:0 4px;scrollbar-width:thin;scrollbar-color:#888 var(--bg)"></div>
+</div></div>
+
+<!-- Explorer（アプリ内のファイルエクスプローラー。Information の「ファイルエクスプローラ」など） -->
+<div class=page id=pg-e><div class=col style="flex:1 1 auto;max-width:1240px">
+ <h2 style="margin-right:80px">Explorer<small><a class=bk onclick=exBack()>戻る</a></small></h2>
+ <div class=exw>
+  <div class=exl><div class=lst style="margin-top:14px"><div class=sc id=exd></div><div class=sb id=exdbar><i></i></div></div></div>
+  <div class=exr>
+   <div class=expath id=exp></div>
+   <div class=tools><a class=bk onclick=EXP.up()>上のフォルダーへ</a><a class=bk onclick=exOpenSel()>選択を開く</a><a class=bk onclick=exAssets()>選択を Assets で表示</a><a class=bk onclick=EXP.go(EXP.cur)>再読み込み</a><span id=exn style="margin-left:auto;font-size:.8em;color:var(--dim)"></span></div>
+   <div class=lst style="margin-top:6px"><div class=sc id=exf tabindex=0 style="outline:0"></div><div class=sb id=exfbar><i></i></div></div>
+  </div>
+ </div>
+</div></div>
+
+<!-- Journal -->
+<div class=page id=pg-j><div class=col style="flex-basis:980px">
+ <h2>Journal<small><a class=bk onclick=clearJ()>履歴消去</a></small></h2>
+ <div class=lst><div class=sc id=jsc></div><div class=sb id=jbar><i></i></div></div>
+</div></div>
+
+<!-- ここから下のウィンドウは、開くと OS の子ウィンドウ（枠なし）に移る。タイトルバーをドラッグして本体の外へも動かせる -->
+<!-- Information（非モーダル: 一覧の別の行をクリックすると内容が切り替わる） -->
+<dialog class=win id=iw><div class=tb><span>Information</span><button class=x title="閉じる" onclick="iw.close()"></button></div><div id=ib></div></dialog>
+<!-- サブウィンドウ（PackageFiles / 付属ファイル / バージョン / DLC）。サイズ変更可 -->
+<dialog class=win id=sw><div class=tb><span id=swt></span><button class=x title="閉じる" onclick="sw.close()"></button></div><div class=wb><div class="sc fl" id=swb></div><div class=sb id=swbar><i></i></div></div></dialog>
+<!-- メモ -->
+<dialog class=win id=mdlg><div class=tb><span>Information / Memo</span><button class=x onclick="mdlg.close()"></button></div><div class=wb>
+ <label class=t>タグ（カンマ区切り）</label><input id=mtags><label class=t>メモ</label><textarea id=mmemo rows=6></textarea>
+ <div class=btns><button onclick=memoOk()>保存</button><button onclick="mdlg.close()">キャンセル</button></div></div></dialog>
+<!-- 格納先 / 移動先 -->
+<dialog class=win id=dlg><div class=tb><span id=dt></span><button class=x onclick="dlgDone(null)"></button></div><div class=wb>
+ <label class=t>格納先 / 移動先フォルダー</label><select id=dsel></select><a class=bk onclick=dlgPick()>フォルダーを選択して登録…</a>
+ <label id=mzl style="display:flex;gap:8px;align-items:center;margin:12px 0 4px"><input type=checkbox class=ck id=mz> 解凍後、元のZIPを格納先の _zip フォルダーへ移動する</label>
+ <div class=btns><button onclick=dlgOk()>実行</button><button onclick="dlgDone(null)">キャンセル</button></div></div></dialog>
+<!-- Unity用リスト名 -->
+<dialog class=win id=ldlg><div class=tb><span id=ldt></span><button class=x onclick="ldlg.close()"></button></div><div class=wb>
+ <label class=t>リスト名（既存のリスト名なら追加、新しい名前なら作成）</label><input id=lname list=lnames autocomplete=off><datalist id=lnames></datalist>
+ <div class=btns><button onclick=ldlgOk()>OK</button><button onclick="ldlg.close()">キャンセル</button></div></div></dialog>
+<!-- Setting（非モーダル・サイズ変更可） -->
+<dialog class=win id=stw><div class=tb><span>Setting</span><button class=x onclick="stw.close()"></button></div><div class=wb id=stb style="overflow:auto"></div></dialog>
+<!-- Executing: 操作中はモーダル。起動後のパッケージ解析は非モーダル（閉じても処理は続行） -->
+<dialog class=win id=xw><div class=tb><span>Executing</span><button class=x id=xwx title="閉じる" onclick="xw.close()"></button></div><div class=xb>
+ <div class=xh id=xh></div><div class=xn id=xn></div>
+ <div class=pbar id=xp><i id=xi></i></div>
+ <div class=xg><div class=xs id=xs></div><div class=vl></div><div class=xr><div class=xrt id=xrt></div><div class=xcur id=xcur></div><div class=xl id=xl></div><div id=xok></div></div></div>
+ <div class=xf id=xf></div></div></dialog>
+<!-- ERROR -->
+<dialog class=win id=ew><div class=tb><span>ERROR</span><button class=x title="閉じる" onclick="ewOk()"></button></div><div class=eb>
+ <div class=eh id=eh></div><div class=er id=er></div><div class=ed id=ed></div><div class=ec id=ec></div><button class=okb onclick=ewOk()>OK</button></div></dialog>
+
+<!-- SELECT: ファイル / フォルダーの選択（OS 標準の選択ダイアログは使わない。Explorer と同じ作り） -->
+<dialog class=win id=pkw><div class=tb><span>SELECT</span><button class=x title="キャンセル" onclick="pkDone(null)"></button></div><div class="wb pkb">
+ <div class=pkh id=pkh></div>
+ <div class=exw>
+  <div class=exl><div class=lst style="margin-top:8px"><div class=sc id=pkd></div><div class=sb id=pkdbar><i></i></div></div></div>
+  <div class=exr>
+   <div class=expath id=pkp style="margin-top:4px"></div>
+   <div class=tools><a class=bk onclick=PK.up()>上のフォルダーへ</a><a class=bk onclick=PK.go(PK.cur)>再読み込み</a><span id=pkn style="margin-left:auto;font-size:.8em;color:var(--dim)"></span></div>
+   <div class=lst style="margin-top:6px"><div class=sc id=pkf tabindex=0 style="outline:0"></div><div class=sb id=pkfbar><i></i></div></div>
+  </div>
+ </div>
+ <div class=pkf><span class=pks id=pks></span><button class=okb id=pkok onclick=pkOk()>選択</button><button class=okb onclick="pkDone(null)">キャンセル</button></div>
+</div></dialog>
+<!-- CONFIRM: 確認（OS 標準の確認ダイアログは使わない） -->
+<dialog class=win id=qw><div class=tb><span>CONFIRM</span><button class=x title="キャンセル" onclick="qwDone(false)"></button></div><div class=eb>
+ <div class=eh id=qh></div><div class=qm id=qm></div><div class=qb><button class=okb id=qok onclick="qwDone(true)">実行</button><button class=okb onclick="qwDone(false)">キャンセル</button></div></div></dialog>
+<script>
+const api=(c,b={})=>window.upm.call(c,b);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';
+// IPC のエラー文から "Error invoking remote method 'upm': Error: " を外す
+const emsg=e=>String(e?.message??e).replace(/^Error invoking remote method '\w+': (Error: )?/,'');
+const codeOf=e=>/Ruby が見つかりません/.test(emsg(e))?'RUBY_NOT_FOUND':'RUBY_PROCESS_FAILED';
+
+// ================= 浮動ウィンドウ（OS の子ウィンドウ） =================
+// <dialog> の中身を window.open で開いた枠なしの子ウィンドウへ移して表示する。閉じると本体の HOLD に戻す。
+// 子ウィンドウは本体と同じ生成元なので、要素はそのまま移せ、本体側から直接操作できる（$ は子ウィンドウの中も探す）。
+// 子ウィンドウ内の onclick="…" などは、本体側の関数として実行されるよう変換する（HK に一度設定して本体の文脈で関数化）。
+const HOLD=document.createElement('div');HOLD.hidden=true;document.body.append(HOLD);
+const CSS=document.querySelector('style').textContent,HK=document.createElement('div'),FWS=new Map();
+function hookEl(el){for(const a of[...el.attributes]){if(!a.name.startsWith('on'))continue;
+ HK.setAttribute(a.name,a.value);const f=HK[a.name];HK.removeAttribute(a.name);el.removeAttribute(a.name);
+ if(typeof f=='function')el.addEventListener(a.name.slice(2),function(ev){if(f.call(this,ev)===false)ev.preventDefault()})}}
+const hookTree=n=>{if(n.nodeType!==1)return;hookEl(n);n.querySelectorAll('*').forEach(hookEl)};
+class FW{
+ // o: w=幅 h=初期の高さ fill=サイズ変更可（内容はウィンドウに合わせる）/ 無ければ内容に合わせて高さを自動調整
+ //    place(w,h,本体の位置)=初めて開く位置 parent()=親にする子ウィンドウ名（モーダルの親）
+ constructor(id,o={}){Object.assign(this,{id,o,el:document.getElementById(id),win:null,ls:{},modal:false,pos:null,lh:0});HOLD.append(this.el);FWS.set(id,this)}
+ get name(){return'upm_'+this.id}
+ get open(){return!!(this.win&&!this.win.closed)}
+ addEventListener(t,f){(this.ls[t]||=[]).push(f)}
+ emit(t,e){(this.ls[t]||[]).forEach(f=>f(e))}
+ show(){this.openWin(false)}
+ showModal(){this.openWin(true)}
+ openWin(modal){if(this.open){if(this.modal==modal){this.win.focus();return}this.close()}
+  this.modal=modal;const w=this.o.w||560,h=this.o.h||240,s={x:screenX,y:screenY,w:outerWidth,h:outerHeight};
+  const p=this.pos||this.o.place?.(w,h,s)||{x:s.x+(s.w-w)/2,y:s.y+(s.h-h)/3},par=this.o.parent?.();
+  const cw=window.open('',this.name,`width=${w},height=${h},left=${Math.round(p.x)},top=${Math.round(p.y)},modal=${modal?1:0},resizable=${this.o.fill?1:0}${par?',parent=upm_'+par:''}`);
+  if(!cw)return;this.win=cw;this.closing=false;this.lh=0;
+  const d=cw.document;d.open();d.write(`<!doctype html><html lang=ja><head><meta charset=utf-8><title>UPM</title><style>${CSS}</style></head><body class=fw></body></html>`);d.close();
+  d.documentElement.style.setProperty('--z',z+'px');
+  this.el.classList.toggle('fill',!!this.o.fill);this.el.setAttribute('open','');d.body.append(this.el);
+  hookTree(this.el);this.mo=new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(hookTree)});this.mo.observe(this.el,{childList:true,subtree:true});
+  d.addEventListener('keydown',e=>{if(e.key=='Escape'){e.preventDefault();this.cancel()}});
+  cw.addEventListener('resize',()=>this.el.querySelectorAll('.sb').forEach(b=>b._upd?.()));
+  cw.addEventListener('pagehide',()=>{if(!this.closing)this.gone()}); // Alt+F4 など OS 側で閉じられた
+  if(!this.o.fill){this.ro=new cw.ResizeObserver(()=>this.fit());this.ro.observe(this.el)}
+  this.fit()}
+ // 内容の高さに合わせてウィンドウの高さを変える（画面の 9 割まで。超える分は中でスクロール）
+ fit(){if(!this.open||this.o.fill||this.ft)return;this.ft=setTimeout(()=>{this.ft=0;if(!this.open)return;const el=this.el;el.classList.remove('cap');
+  let h=Math.ceil(el.getBoundingClientRect().height);const max=Math.round(screen.availHeight*.9);if(h>max){h=max;el.classList.add('cap')}
+  if(h!==this.lh){this.lh=h;api('fw',{name:this.name,w:this.o.w||560,h}).catch(()=>{})}},0)}
+ resize(w){this.o.w=w;if(this.open)api('fw',{name:this.name,w,h:this.win.outerHeight}).catch(()=>{})}
+ cancel(){const e={defaultPrevented:false,preventDefault(){this.defaultPrevented=true}};this.emit('cancel',e);if(!e.defaultPrevented)this.close()}
+ detach(){this.pos={x:this.win.screenX,y:this.win.screenY};this.ro?.disconnect();this.mo?.disconnect();this.el.removeAttribute('open');this.el.classList.remove('cap');HOLD.append(this.el)}
+ close(){if(!this.open)return;this.closing=true;this.detach();const w=this.win;this.win=null;w.close();this.emit('close')}
+ gone(){try{this.detach()}catch{}this.win=null;this.emit('cancel',{preventDefault(){}});this.emit('close')}
+ static anyModal(){return[...FWS.values()].some(w=>w.open&&w.modal)}
+}
+const $=s=>document.querySelector(s)||[...FWS.values()].map(w=>w.el.matches(s)?w.el:w.el.querySelector(s)).find(Boolean)||null;
+const iw=new FW('iw',{w:668,h:560,place:(w,h,s)=>({x:s.x+s.w-w-150,y:s.y+s.h-h-30})});
+const sw=new FW('sw',{w:560,h:540,fill:1,place:()=>iw.open?{x:iw.win.screenX+iw.o.w-300,y:Math.max(0,iw.win.screenY-120)}:null});
+const mdlg=new FW('mdlg',{w:520,parent:()=>iw.open?'iw':null}),dlg=new FW('dlg',{w:580}),ldlg=new FW('ldlg',{w:520});
+const stw=new FW('stw',{w:720,h:520,fill:1}),xw=new FW('xw',{w:834});
+// ERROR は一番手前のモーダルウィンドウ（Executing など）の上に出す
+const ew=new FW('ew',{w:600,parent:()=>[...FWS.values()].filter(w=>w!==ew&&w.open&&w.modal).pop()?.id});
+// CONFIRM も一番手前のモーダルウィンドウの上に出す
+const pkw=new FW('pkw',{w:1000,h:640,fill:1,parent:()=>[...FWS.values()].filter(w=>w!==pkw&&w!==ew&&w!==qw&&w.open&&w.modal).pop()?.id});
+const qw=new FW('qw',{w:600,parent:()=>[...FWS.values()].filter(w=>w!==qw&&w!==ew&&w.open&&w.modal).pop()?.id});
+
+let items=[],allItems=[],libs=[],dests=[],projects=[],sel=new Set(),psel=new Set(),cur=null,det=null,attFiles=[],tab='a';
+let miss=true,dupOnly=false,dupAll=false,favOnly=false,showHid=false,z=15,dups=new Map(),rep=new Set(),vis=[];
+const FAV='お気に入り';
+const tagsOf=i=>String(i.tags||'').split(',').map(t=>t.trim()).filter(Boolean);
+const isFav=i=>tagsOf(i).includes(FAV);
+// 重複判定: 名前+サイズが同じで、実在する(missing=0)ファイル
+const dk=i=>i.fname.toLowerCase()+'|'+i.size;
+const key=i=>i.lib+':'+i.id;
+// バージョン: DB の version（ファイル名 → アセット名から検出）
+const vOf=i=>i.version||verOf(i.fname)?.ver||'';
+// 更新日時・作成日時のうち新しい方
+const tnew=i=>Math.max(i.mtime||0,i.ctime||0);
+const fdate=t=>t?new Date(t*1000).toLocaleString('ja-JP'):'-';
+const fday=t=>t?new Date(t*1000).toLocaleDateString('ja-JP',{year:'numeric',month:'2-digit',day:'2-digit'}):'-';
+// 重複グループごとに「更新/作成が最も新しい1件」を代表(rep)にする。一覧には代表だけを表示
+const calcDups=()=>{dups=new Map();rep=new Set();for(const i of items)if(!i.missing){const k=dk(i);dups.set(k,[...(dups.get(k)||[]),i])}
+ for(const g of dups.values())rep.add(g.reduce((a,b)=>tnew(b)>tnew(a)||(tnew(b)==tnew(a)&&b.id>a.id)?b:a))};
+const dupOf=i=>i.missing?[]:(dups.get(dk(i))||[]);
+let stT;const say=t=>{$('#st').textContent=t;clearTimeout(stT);stT=setTimeout(()=>$('#st').textContent='',5000)};
+
+// ================= ERROR ウィンドウ =================
+const ERRS={ZIP_FILE_UNPACK_FAILED:'ファイルが壊れているか、容量不足です。',ZIP_FILE_NOT_FOUND:'ZIP ファイルが見つかりません。移動・削除されていないか確認してください。',
+ IMPORT_FAILED:'インポート中に問題が発生しました。',LIBRARY_OFFLINE:'ライブラリのドライブ / フォルダーに接続できません。',PACKAGE_NOT_REGISTERED:'パッケージの登録が見つかりません。一覧を更新してください。',
+ FILE_NOT_FOUND:'ファイルが見つかりません。移動・削除されていないか確認してください。',SAME_DESTINATION:'移動先が現在の場所と同じです。',
+ MOVE_FAILED:'ファイルを移動できませんでした。使用中か、書き込み権限・空き容量を確認してください。',ORGANIZE_FAILED:'ファイルの整理に失敗しました。',
+ UNREGISTER_FAILED:'登録を解除できませんでした。',FILE_OPEN_FAILED:'ファイルを開けませんでした。関連付けられたアプリを確認してください。',
+ INSTALL_FAILED:'Unity プロジェクトへの導入に失敗しました。',LIST_FAILED:'Unity用リストを変更できませんでした。',INPUT_REQUIRED:'入力が必要です。',
+ RUBY_NOT_FOUND:'Ruby が見つかりません。インストールと PATH を確認してください。',SQLITE_INSTALL_FAILED:'SQLite（sqlite3 gem）を自動でインストールできませんでした。',
+ MAIN_PROCESS_ERROR:'アプリ本体（main）で予期しないエラーが発生しました。内容は操作履歴にも残っています。',NATIVE_DIALOG_BLOCKED:'アプリ内のウィンドウを使うよう、処理を修正する必要があります。',RUBY_PROCESS_FAILED:'処理プログラム（Ruby）でエラーが発生しました。'};
+let ewr=null;
+function errBox({title='処理が失敗しました',code='UNKNOWN_ERROR',msg=''}){$('#eh').textContent=title;$('#er').textContent=ERRS[code]||'予期しないエラーが発生しました。';
+ $('#ed').textContent=msg;$('#ec').textContent='ERR : '+code;ew.showModal();return new Promise(r=>{ewr=r})}
+function ewOk(){const r=ewr;ewr=null;if(ew.open)ew.close();r?.()}
+ew.addEventListener('close',()=>{const r=ewr;ewr=null;r?.()});
+// main.js 内の想定外のエラー、画面側で処理されなかったエラーも ERROR ウィンドウへ
+window.upm.onError?.(e=>errBox({title:'内部エラーが発生しました',code:e.code||'MAIN_PROCESS_ERROR',msg:e.msg||''}));
+window.addEventListener('unhandledrejection',e=>{e.preventDefault();errBox({title:'処理が失敗しました',code:codeOf(e.reason),msg:emsg(e.reason)})});
+
+// ================= CONFIRM ウィンドウ（確認） =================
+// ask(文章) → Promise<true/false>。1行目（改行が無ければ「（」の前まで）を見出しにする。登録解除・削除・消去は実行ボタンを赤字に
+let qwr=null;
+function ask(text,{ok='実行'}={}){text=String(text);let i=text.indexOf('\n');if(i<0){i=text.indexOf('（');if(i<=0)i=text.length}
+ const head=text.slice(0,i).trim(),body=text.slice(i).replace(/^\n+/,'').trim();
+ $('#qh').textContent=head;$('#qm').textContent=body;$('#qm').style.display=body?'':'none';
+ $('#qok').textContent=ok;$('#qok').classList.toggle('dg',/解除|削除|消去|外し/.test(head));
+ qw.showModal();setTimeout(()=>$('#qok')?.focus(),60);return new Promise(r=>{qwr=r})}
+function qwDone(v){const r=qwr;qwr=null;if(qw.open)qw.close();r?.(v)}
+qw.addEventListener('close',()=>{const r=qwr;qwr=null;r?.(false)}); // Esc・Alt+F4 などで閉じたらキャンセル
+// OS 標準のダイアログは使用禁止: 誤って呼んでも出さない（開発中に気づけるよう、内容は ERROR ウィンドウに出す）
+for(const k of['alert','confirm','prompt'])window[k]=m=>{errBox({title:`標準ダイアログ（${k}）は使用できません`,code:'NATIVE_DIALOG_BLOCKED',msg:String(m??'')});return k=='confirm'?false:k=='prompt'?null:undefined};
+
+// ================= Executing（ジョブ: 手順・進捗・ログ・完了画面） =================
+// job({title, doneTitle, steps, cmds, modal}) で開始。Ruby からの進捗（s=手順 / l=ログ行 / n,m,p=進み具合）を受けて表示する
+// jFinish で完了画面（登録内容・結果・OK）を出して OK を待つ。jEnd は完了画面を出さずに閉じる
+const STEPS={search:['ZIP の検索','ZIP ファイルを検索中','検索'],unzip:['Zipファイル解凍処理','ZIP ファイルを解凍中','解凍'],scan:['ファイルスキャン','ファイル情報をスキャン中','スキャン'],
+ register:['パッケージ情報登録','パッケージ情報を登録中','登録'],analyze:['パッケージ解析中','パッケージを解析中','解析'],plan:['整理の計画','整理の計画を作成中','計画'],
+ move:['移動・整理','ファイルを移動・整理中','移動・整理'],done:['完了','完了','完了']};
+let J=null;
+const dur=ms=>{const s=Math.floor(ms/1000);return s<60?`${s}s`:`${Math.floor(s/60)}m ${s%60}s`};
+function job(o){if(J?.on)jEnd(J);
+ const j=J={title:o.title,doneTitle:o.doneTitle||o.title,steps:o.steps,cmds:o.cmds||[],modal:o.modal!==false,on:true,cur:null,view:null,pin:false,logs:{},o:null,ev:null,t0:Date.now(),fin:false};
+ j.tm=setInterval(jDraw,500);$('#xok').innerHTML='';$('#xcur').textContent='';jSteps();jLogDraw();
+ if(j.modal)xw.showModal();else j.dl=setTimeout(()=>{if(j.on&&J===j&&!xw.open)xw.show()},400); // 裏の処理はすぐ終わることが多いので少し待つ
+ jDraw();return j}
+function jEnd(j){if(!j?.on)return;j.on=false;clearInterval(j.tm);clearTimeout(j.dl);if(J===j){if(xw.open)xw.close();$('#st').textContent=''}}
+function jStep(k){const j=J;if(!j?.on||j.fin||!j.steps.includes(k)||j.cur===k)return;j.cur=k;j.logs[k]||=[];j.ev=null;if(!j.pin)j.view=k;jSteps();jLogDraw();jDraw()}
+const jCount=(n,m,w=1,sum=false)=>{if(!J?.on)return;J.o=n==null?null:{n,m,w,sum};jDraw()};
+function jLog(k,line,cls=''){const j=J;if(!j?.on)return;k||=j.cur;const L=(j.logs[k]||=[]);L.push([line,cls]);if(L.length>800)L.shift();
+ if(j.view===k&&!(j.fin&&k==='done')){const x=$('#xl');if(!x)return;const near=x.scrollTop+x.clientHeight>=x.scrollHeight-24,d=document.createElement('div');
+  d.textContent=d.title=line;if(cls)d.className=cls;x.append(d);if(x.childElementCount>800)x.firstElementChild.remove();if(near)x.scrollTop=x.scrollHeight}}
+function jSteps(){const j=J;$('#xs').innerHTML=j?j.steps.map(k=>`<button class="${k===j.cur?'on':''}${k===j.view&&k!==j.cur?' vw':''}" onclick="jView('${k}')" title="クリックでこの手順のログを表示">${STEPS[k][0]}</button>`).join(''):''}
+function jView(k){const j=J;if(!j)return;j.view=k;j.pin=k!==j.cur;jSteps();jLogDraw()}
+function jLogDraw(){const j=J,v=j?.view;if(!j)return;
+ if(j.fin&&v==='done'){$('#xrt').textContent=j.doneHead;$('#xl').innerHTML=j.doneHtml;return}
+ $('#xrt').textContent=v?(v===j.cur&&!j.fin?STEPS[v][1]:STEPS[v][0]):'';
+ $('#xl').innerHTML=(j.logs[v]||[]).map(([l,c])=>`<div class="${c}" title="${esc(l)}">${esc(l)}</div>`).join('');$('#xl').scrollTop=1e9}
+function jDraw(){const j=J;if(!j?.on||j.fin)return;const o=j.o,e=j.ev;
+ const inner=e&&(e.m?Math.min(1,(e.n-1+(e.p??0))/e.m):e.p??null); // 今の Ruby 処理の中での割合（不明なら null）
+ let fr=null,cnt='';
+ if(o){fr=o.m?Math.min(1,(o.n+(inner??0)*o.w)/o.m):null;cnt=o.sum&&e?.n?`${Math.min(o.n+e.n,o.m)}/${o.m}`:`${Math.min(o.n+1,o.m)}/${o.m}`}
+ else if(inner!=null){fr=inner;cnt=e.m?`${e.n}/${e.m}`:''}
+ $('#xh').textContent=j.title;$('#xn').textContent=`進捗 ${fr!=null?Math.floor(fr*100)+'% ':''}${cnt||(fr==null?'-':'')}`;
+ $('#xp').classList.toggle('ind',fr==null);$('#xi').style.width=(fr??0)*100+'%';
+ const c=e?.f?`${e.f}${e.v?` を${e.v}中`:''}${e.p!=null?`（${Math.round(e.p*100)}%）`:''}`:'';$('#xcur').textContent=c;$('#xcur').title=c;
+ $('#xf').textContent=`${j.cur?STEPS[j.cur][2]+'：':''}実行中 ${dur(Date.now()-j.t0)}`;$('#xwx').style.visibility=j.modal?'hidden':'';
+ if(!xw.open)$('#st').textContent=`${j.title} ${fr!=null?Math.floor(fr*100)+'%':''}…`} // 閉じている間はメニュー横に表示
+window.upm.onProgress?.(ev=>{if(SPL&&ev.cmd==='boot')return sp(ev.t,null);if(SPL&&ev.cmd==='scan')return splashProg(ev);
+ const j=J;if(!j?.on||j.fin||!j.cmds.includes(ev.cmd))return;
+ if(ev.s)jStep(ev.s);if(ev.l!=null)return jLog(ev.s,ev.l,ev.c||'');
+ j.ev=ev;if(!j.raf)j.raf=setTimeout(()=>{j.raf=0;jDraw()},50)});
+// 完了画面用: 処理前の集計と一覧
+async function snap(){let s=null;try{s=await api('stats')}catch{}return{s,keys:new Set(allItems.map(i=>i.path.toLowerCase()))}}
+// 完了画面。items を渡さなければ「新しく登録されたパッケージ」を登録内容として表示。OK で閉じる
+async function jFinish(j,b,{summary='',errors=[],items,head='登録内容'}){if(!j?.on||J!==j)return;let a=null;try{a=await api('stats')}catch{}
+ const sg=n=>n>0?`+${n}`:n<0?`${n}`:'±0',L=[];
+ if(!items){const nw=allItems.filter(i=>!i.missing&&!b.keys.has(i.path.toLowerCase()));
+  items=nw.length==1?[`パッケージ名：${nw[0].name}`,`ファイル名：${nw[0].fname}.unitypackage`,`サイズ：${fmt(nw[0].size)}`]
+   :nw.length?[...nw.slice(0,40).map(i=>`・${i.name}（${i.fname}.unitypackage / ${fmt(i.size)}）`),...(nw.length>40?[`…ほか ${nw.length-40} 件`]:[])]:['新しく登録されたパッケージはありません']}
+ items.forEach(t=>L.push(`<div title="${esc(t)}">${esc(t)}</div>`));
+ if(a&&b.s)L.push('<div class=h>結果</div>',`<div>パッケージ総数：${a.packages} (${sg(a.packages-b.s.packages)})</div>`,`<div>総ファイル数：${a.packages+a.files} (${sg(a.packages+a.files-b.s.packages-b.s.files)})</div>`);
+ if(errors.length)L.push(`<div class=h>エラー ${errors.length} 件</div>`,...errors.slice(0,50).map(t=>`<div class=er title="${esc(t)}">${esc(t)}</div>`));
+ j.fin=true;clearInterval(j.tm);j.doneHead=head;j.doneHtml=L.join('');j.cur='done';j.view='done';j.pin=false;
+ $('#xh').textContent=j.doneTitle;$('#xn').textContent=summary;$('#xp').classList.remove('ind');$('#xi').style.width='100%';$('#xcur').textContent='';
+ $('#xf').textContent='完了';$('#xwx').style.visibility='';jSteps();jLogDraw();$('#xok').innerHTML='<button class=okb onclick=jOk()>OK</button>';
+ if(!xw.open)xw.showModal();return new Promise(r=>{j.okr=r})}
+function jOk(){const j=J;if(!j?.on)return;j.on=false;if(xw.open)xw.close();$('#xok').innerHTML='';$('#st').textContent='';j.okr?.()}
+xw.addEventListener('cancel',e=>{if(J?.on&&J.fin){e.preventDefault();jOk()}else if(J?.on&&J.modal)e.preventDefault()}); // 作業中は Esc で閉じない
+xw.addEventListener('close',()=>{if(J?.on&&J.fin)jOk()});
+
+// ---- 独自スクロールバー（縦線 + 丸つまみ。ドラッグ / クリックでスクロール） ----
+function sbar(scId,barId){const sc=$(scId),bar=$(barId),th=bar.firstElementChild;
+ const upd=()=>{const max=sc.scrollHeight-sc.clientHeight,h=bar.clientHeight-12;bar.style.visibility=max>1?'visible':'hidden';th.style.top=(max>0?sc.scrollTop/max*h:0)+'px'};
+ const mv=e=>{const r=bar.getBoundingClientRect(),p=Math.min(1,Math.max(0,(e.clientY-r.top-6)/(r.height-12)));sc.scrollTop=p*(sc.scrollHeight-sc.clientHeight)};
+ let drag=false;bar.addEventListener('pointerdown',e=>{drag=true;bar.setPointerCapture(e.pointerId);mv(e)});
+ bar.addEventListener('pointermove',e=>{if(drag)mv(e)});bar.addEventListener('pointerup',()=>drag=false);bar._upd=upd;
+ sc.addEventListener('scroll',upd);new ResizeObserver(upd).observe(sc);new MutationObserver(upd).observe(sc,{childList:true,subtree:true});upd()}
+[['#asc','#abar'],['#psc','#pbar'],['#exd','#exdbar'],['#exf','#exfbar'],['#pkd','#pkdbar'],['#pkf','#pkfbar'],['#lsc','#lbar'],['#jsc','#jbar'],['#swb','#swbar']].forEach(([a,b])=>sbar(a,b));
+
+// ---- タブ ----
+function tabTo(t){tab=t;for(const x of['a','i','j','g','e'])$('#pg-'+x).classList.toggle('on',x==t);for(const x of['a','i','j'])$('#tab-'+x).classList.toggle('on',x==t||x=='i'&&(t=='g'||t=='e'));
+ if(t!='a'&&iw.open)iw.close();if(t=='i')loadInfo();if(t=='j')loadJ();if(t=='g')loadGraph()}
+
+// ---- Assets ----
+// libs / dests / list は Ruby の起動待ちが大半なので同時に呼ぶ
+async function load(){try{const v=$('#lib').value,[L,D,A]=await Promise.all([api('libs'),api('dests'),api('list')]);libs=L.items;
+ $('#lib').innerHTML='<option value="">すべてのライブラリ</option>'+libs.map(l=>`<option value="${l.key}">${esc(l.name)} (${l.count})${l.offline?' ※未接続':''}</option>`).join('');$('#lib').value=v;
+ dests=D.items;
+ allItems=A.items;const q=$('#q').value.toLowerCase();
+ items=allItems.filter(i=>(!v||i.lib==v)&&(!q||[i.name,i.fname,i.tags,i.memo].join(' ').toLowerCase().includes(q)));calcDups();
+ if(cur){cur=allItems.find(i=>key(i)==key(cur))||null;if(!cur&&iw.open)iw.close()}
+ render();if(tab=='i')loadInfo();if(tab=='g')loadGraph();if(stw.open)renderSet()}catch(e){say('エラー: '+emsg(e))}}
+function render(){const v=vis=items.filter(i=>(miss||!i.missing)&&(showHid||!i.hidden)&&(!favOnly||isFav(i))&&(!dupOnly||dupOf(i).length>1)&&(dupAll||i.missing||rep.has(i)));
+ const nd=[...dups.values()].filter(g=>g.length>1).length;
+ $('#cnt').textContent=`${v.length} 件`+(nd?` / 重複 ${nd} 組${dupAll?'（すべて表示）':''}`:'')+(sel.size?` / 選択 ${sel.size}`:'')+(favOnly?' / お気に入りのみ':'')+(dupOnly?' / 重複のみ':'');
+ $('#rows').innerHTML=v.map(rowHtml).join('')||'<div class=empty>パッケージがありません（[ File ] &gt; フォルダー / ドライブを追加）</div>';
+ for(const[id,on]of[['t-miss',miss],['t-fav',favOnly],['t-dup',dupOnly],['t-dupall',dupAll],['t-hid',showHid]])$('#'+id).classList.toggle('on',on)}
+const rowHtml=i=>{const k=key(i),n=dupOf(i).length;
+ return `<div class="row${cur&&key(cur)==k?' cur':''}${i.missing?' miss':''}${i.hidden?' hid':''}" data-k="${k}" onclick="show('${i.lib}',${i.id})" title="${esc(i.fname)}.unitypackage&#10;${esc(i.path)}"><div><input type=checkbox class=ck ${sel.has(k)?'checked':''} onclick="event.stopPropagation();tg('${k}')"></div><div>${isFav(i)?'<span class=fav>★</span>':''}${esc(i.name)}${i.dlc_of?`<span class="bd dlc" title="本体: ${esc(i.parent_name)}">DLC</span>`:''}${n>1?`<span class="bd dup" title="同じ名前・サイズのファイルが ${n} 個あります">重複×${n}</span>`:''}${i.missing?'<span class=bd>見つかりません</span>':''}${i.hidden?'<span class=bd>削除済み</span>':''}</div><div>${fday(tnew(i))}</div><div>${esc(vOf(i)||'-')}</div></div>`};
+const tg=k=>{sel.has(k)?sel.delete(k):sel.add(k);render()};
+const selAll=on=>{sel=new Set(on?vis.map(key):[]);render()};
+const selItems=()=>items.filter(i=>sel.has(key(i)));
+const copyPaths=()=>{const p=selItems();if(!p.length)return say('パッケージを選択してください');navigator.clipboard.writeText(p.map(i=>i.path).join('\n'));say('パスをコピーしました')};
+const zoom=d=>{z=Math.max(11,Math.min(24,z+d));document.documentElement.style.setProperty('--z',z+'px');
+ FWS.forEach(w=>{if(w.open){w.win.document.documentElement.style.setProperty('--z',z+'px');w.fit()}})};
+
+// ---- Information ウィンドウ ----
+async function show(lib,id){const c=allItems.find(i=>i.lib==lib&&i.id==id);if(!c)return;cur=c;
+ document.querySelectorAll('#rows .row.cur').forEach(r=>r.classList.remove('cur'));document.querySelector(`#rows .row[data-k="${key(c)}"]`)?.classList.add('cur');
+ if(!iw.open)iw.show();
+ // 大きい .unitypackage は中身の読み取りに時間がかかるため、先に基本情報を表示し、読み終えたら描き直す
+ info(c,null);let d;try{d=await api('detail',{lib,id,folder:c.folder})}catch(e){d={assets:[],total:0,error:emsg(e),files:[]}}
+ if(cur===c)info(c,d)}
+function info(c,d){det=d;attFiles=d?.files||[];const ld=!d;d=d||{assets:[],total:0,files:[]};
+ const L=libs.find(l=>l.key==c.lib),par=c.dlc_of&&allItems.find(x=>key(x)==c.dlc_of),dl=dlcOf(c),oth=dupOf(c).filter(x=>x!==c),fl=attFiles,
+  src=(String(c.memo||'').match(/ZIP:\s*([^\n]+)/)||[])[1];
+ $('#ib').innerHTML=`<div class=ig><div class=inf>
+ <h3>${esc(c.name)}</h3><div class=s style="margin-bottom:1.8em">${esc(c.fname)}.unitypackage</div>
+ <div class=s>
+  <p>データベース<br>${esc(c.libname)} / ${esc(L?.path||'個別に追加したファイル')}</p>
+  <p>サイズ：${fmt(c.size)}<br>ソース：${esc(src||'-')}<br>更新：${fdate(c.mtime)}　作成：${fdate(c.ctime)}</p>
+  <p>バージョン：${esc(vOf(c)||'-')}${vOf(c)?'<a class=lk onclick=showVers()>[ 他のバージョン… ]</a>':''}<br>ファイル数：${ld?'<span style="color:var(--dim)">読み込み中…</span>':d.total+'ファイル'}${d.total?'<a class=lk onclick=showFiles()>[ ファイル一覧… ]</a>':''}
+  ${par?`<br>本体：<a class=lk2 style="text-decoration:underline" onclick="show('${par.lib}',${par.id})">${esc(par.name)}</a>`:''}${dl.length?`<br>DLC：${dl.length}件<a class=lk onclick=showDlc()>[ DLC一覧… ]</a>`:''}</p>
+  ${fl.length?`<p>付属ファイル<br>${fl.slice(0,3).map((f,n)=>`<a class=lk2 ondblclick=openAtt(${n}) title="${esc(f.path)}（ダブルクリックで開く）">・${esc(f.name)}</a>`).join('<br>')}${fl.length>3?`<br>その他${fl.length-3}件…`:''}<a class=lk onclick=showAtt()>[ ファイルを見る ]</a></p>`:''}
+  ${c.tags?`<p>タグ：${esc(c.tags)}</p>`:''}${c.memo?`<p>メモ<br>${esc(c.memo).replace(/\n/g,'<br>')}</p>`:''}
+  ${oth.length?`<p>同じパッケージの他の場所 (${oth.length})<br>${oth.map(x=>`<a class=lk2 style="text-decoration:underline" onclick="show('${x.lib}',${x.id})">${esc(x.path)}</a>`).join('<br>')}</p>`:''}
+  ${c.missing?'<p style="color:var(--red)">ファイルが見つかりません</p>':''}${d.error?`<p style="color:#fc6">${esc(d.error)}</p>`:''}
+ </div></div><div class=vl></div><div class=ops><b>操作</b>
+  <button class=ob onclick=reveal()>ファイルの場所を開く</button>
+  <button class=ob onclick=favTg()>${isFav(c)?'お気に入りから外す':'お気に入りに追加'}</button>
+  <button class=ob onclick=memoDlg()>メモを追加</button>
+  ${c.missing?'':'<button class=ob onclick=moveSel([cur])>フォルダーへ移動…</button><button class=ob onclick=toList([cur])>Unity用リストに追加…</button>'}
+  <button class=ob onclick=hideTg() title="一覧から隠します（ファイル・登録はそのまま）">${c.hidden?'リストに再表示':'リストから削除'}</button>
+  <button class="ob red" onclick=unreg()>登録解除</button></div></div>`}
+document.addEventListener('keydown',e=>{if(e.key=='Escape'&&iw.open&&!FW.anyModal())iw.close()});
+iw.addEventListener('close',()=>document.querySelectorAll('#rows .row.cur').forEach(r=>r.classList.remove('cur')));
+const reshow=()=>{if(cur&&iw.open)show(cur.lib,cur.id)};
+const reveal=()=>{const p=cur.path.replace(/\//g,'\\'),i=p.lastIndexOf('\\');if(iw.open)iw.close();openEx(p.slice(0,i+1),p.slice(i+1))}; // ファイルの場所をアプリ内の Explorer で開く（そのファイルを選択）
+const openAtt=n=>api('open',{path:attFiles[n].path.replace(/\//g,'\\')}).catch(e=>errBox({title:'ファイルを開けませんでした',code:'FILE_OPEN_FAILED',msg:attFiles[n].path+'\n'+emsg(e)}));
+async function favTg(){const t=tagsOf(cur),f=isFav(cur);await api('update',{lib:cur.lib,id:cur.id,tags:(f?t.filter(x=>x!=FAV):[...t,FAV]).join(', '),memo:cur.memo});
+ say(f?'お気に入りから外しました':'お気に入りに追加しました');await load();reshow()}
+function memoDlg(){$('#mtags').value=cur.tags||'';$('#mmemo').value=cur.memo||'';mdlg.showModal();$('#mmemo').focus()}
+async function memoOk(){await api('update',{lib:cur.lib,id:cur.id,tags:$('#mtags').value,memo:$('#mmemo').value});mdlg.close();say('保存しました');await load();reshow()}
+async function hideTg(){const h=!cur.hidden;await api('hide',{lib:cur.lib,id:cur.id,on:h?1:0});
+ say(h?'一覧から削除しました（[ View ] > 「リストから削除」した項目を表示 で戻せます）':'一覧に再表示しました');if(h&&!showHid){iw.close();cur=null}await load();reshow()}
+async function unreg(){if(!await ask(`「${cur.name}」の登録を解除しますか？\n\n実際のファイルは削除されません。タグ・メモは消えます。\nライブラリ内のファイルは、再スキャンで再登録されないよう除外されます（[ File ] > ファイルを追加 で再登録できます）。`))return;
+ const r=await api('unregister',{lib:cur.lib,id:cur.id}).catch(e=>({ok:false,error:emsg(e),code:codeOf(e)}));
+ if(r.ok===false)return errBox({title:'登録解除に失敗しました',code:r.code||'UNREGISTER_FAILED',msg:r.error});iw.close();cur=null;say('登録を解除しました');load()}
+
+// ---- サブウィンドウ ----
+function swOpen(title,html,cls,w=560){$('#swt').textContent=title;$('#swb').className='sc '+(cls||'fl');$('#swb').innerHTML=html;$('#swb').scrollTop=0;
+ if(sw.o.w!==w)sw.resize(w);if(!sw.open)sw.show();else sw.win.focus()}
+const showFiles=()=>swOpen(`Information / PackageFiles（${det.total}）`,det.assets.map(p=>`<div title="${esc(p)}">${esc(p)}</div>`).join('')+(det.total>det.assets.length?`<div>…ほか ${det.total-det.assets.length} 件</div>`:''));
+const showAtt=()=>swOpen(`Information / AttachedFiles（${attFiles.length}）　ダブルクリックで開く`,attFiles.map((f,n)=>`<div class=op title="${esc(f.path)}" ondblclick=openAtt(${n})><small>${esc(f.kind)}</small>${esc(f.name)}</div>`).join(''),'fl',640);
+// DLC: 本体と同じ整理先フォルダー(アセット)に属する DLC 判定済みパッケージ
+const dlcOf=c=>c.dlc_of?[]:allItems.filter(x=>x.dlc_of&&x.folder===c.folder);
+// --- バージョン別一覧: "Package1.12.1" / "Pkg_v2.0" / "Tool-1.3.0 URP" のようにファイル名末尾側のバージョン番号を検出 ---
+// 最後に現れる「数字.数字(.数字…)」をバージョンとみなし、その前後（区切り文字・v/ver・"(2)" を除く）が同じものを同一パッケージとする
+// 特殊なバージョン表記（upm.rb の SPECIAL_VER と同じ）: MochiFitter67r → MochiFitter / 67r
+const SPECIAL_VER=[/^(MochiFitter)[\s_\-]*(\d+r)(?:\s*\(\d+\))?$/i];
+function verOf(n){for(const re of SPECIAL_VER){const s=n.match(re);if(s)return{key:(s[1]+'|').toLowerCase(),base:s[1],suf:'',ver:s[2]}}
+ const ms=[...n.matchAll(/(?<!\d)(?<!\d\.)(\d+(?:\.\d+)+)(?!\d)/g)];if(!ms.length)return null;const m=ms[ms.length-1];
+ const base=n.slice(0,m.index).replace(/([\s_\-.(\[]|^)(?:ver|v)\.?$/i,'$1').replace(/[\s_\-.(\[]+$/,'').trim();if(!base)return null;
+ const suf=n.slice(m.index+m[0].length).replace(/\s*\(\d+\)$/,'').replace(/^[\s_\-.)\]]+/,'').trim();
+ return {key:(base+'|'+suf).toLowerCase(),base,suf,ver:m[1]}}
+// バージョンの比較。各部分の先頭の数字で比べる（"67r" は 67）
+const vcmp=(a,b)=>{const p=v=>String(v).split('.').map(s=>parseInt(s,10)||0),x=p(a),y=p(b);for(let k=0;k<Math.max(x.length,y.length);k++){const d=(x[k]||0)-(y[k]||0);if(d)return d}return 0};
+// 同じバージョン系列: ファイル名のバージョン以外が同じ、または同じアセットフォルダー(aroot)でバージョンがあるもの（DLC は除く）
+function showVers(){const me=verOf(cur.fname),ar=(cur.aroot||'').toLowerCase();
+ const all=allItems.filter(i=>vOf(i)&&((me&&verOf(i.fname)?.key===me.key)||(ar&&!i.dlc_of&&!cur.dlc_of&&(i.aroot||'').toLowerCase()===ar))).sort((a,b)=>vcmp(vOf(b),vOf(a))||tnew(b)-tnew(a));
+ pkgDlg(`Information / Versions　${cur.name}（${new Set(all.map(vOf)).size} バージョン / ${all.length} ファイル）`,all)}
+function showDlc(){const dl=dlcOf(cur).sort((a,b)=>a.name.localeCompare(b.name)||vcmp(vOf(b),vOf(a)));pkgDlg(`Information / DLC　${cur.name}（${dl.length}）`,dl)}
+function pkgDlg(title,rows){swOpen(title,'<div class="vr hd"><div>アセット名</div><div>バージョン</div><div>ファイル名</div><div>サイズ</div><div>更新/作成</div></div>'+rows.map(i=>`<div class="vr${key(i)==key(cur)?' cur':''}" title="${esc(i.path)}" onclick="sw.close();show('${i.lib}',${i.id})"><div>${esc(i.name)}</div><div>${vOf(i)?'v'+esc(vOf(i)):''}</div><div>${esc(i.fname)}${i.missing?' <span style="color:var(--red)">見つかりません</span>':''}</div><div>${fmt(i.size)}</div><div>${fdate(tnew(i))}</div></div>`).join(''),'',940)}
+
+// ---- File メニュー（時間のかかる処理は Executing で手順・ログを表示し、完了画面で結果を出す） ----
+async function addLib(){const p=(await pickPath('folder','ライブラリに追加するフォルダー / ドライブを選択'))[0];if(!p)return;
+ const b=await snap(),j=job({title:'フォルダーを追加中',doneTitle:'フォルダーの追加完了',steps:['scan','register','done'],cmds:['add_lib']});jStep('scan');
+ try{await api('add_lib',{path:p});await load()}catch(e){jEnd(j);return errBox({title:'フォルダーの追加に失敗しました',code:codeOf(e),msg:p+'\n'+emsg(e)})}
+ const n=allItems.filter(i=>!i.missing&&!b.keys.has(i.path.toLowerCase())).length;
+ await jFinish(j,b,{summary:`${n} 件 のパッケージが 登録されました。`});analyzeAll()}
+async function addFile(){const p=await pickPath('file','登録する .unitypackage を選択（複数可）');if(!p.length)return;
+ const b=await snap(),j=job({title:'ファイルを追加中',doneTitle:'ファイルの追加完了',steps:['register','done'],cmds:['add_file']});jStep('register');
+ try{await api('add_file',{paths:p});await load()}catch(e){jEnd(j);return errBox({title:'ファイルの追加に失敗しました',code:codeOf(e),msg:emsg(e)})}
+ await jFinish(j,b,{summary:`${p.length} 件 のファイルが 正常に登録されました。`});analyzeAll()}
+// bg=1: 起動時（起動画面の進捗バーに表示）
+async function rescan(bg){if(bg===1){try{await api('scan');await load()}catch(e){say('エラー: '+emsg(e))}return}
+ const b=await snap(),j=job({title:'再スキャン中',doneTitle:'再スキャン完了',steps:['scan','register','done'],cmds:['scan']});jStep('scan');
+ try{await api('scan');await load()}catch(e){jEnd(j);return errBox({title:'再スキャンに失敗しました',code:codeOf(e),msg:emsg(e)})}
+ await jFinish(j,b,{summary:`パッケージ ${allItems.filter(i=>!i.missing).length} 件を確認しました。`})}
+async function rmLib(k){if(await ask('このライブラリを登録解除しますか？（ファイルは削除されません）')){await api('rm_lib',{key:k});load()}}
+// アセット名の読み取り（Unitypackage 内のフォルダー構成から。未解析分を少しずつ）
+// 進捗は自分の Executing（他の処理が無いときは非モーダルで開く）か、解析を待っている処理（cmds に analyze を含むジョブ）に出す
+let analyzing=null;
+function analyzeAll(){return analyzing||(analyzing=(async()=>{let n=0,own=null;try{const tot=(await api('analyze',{limit:0})).remaining;if(!tot)return;
+  if(!J?.on)own=job({title:'パッケージを解析中',steps:['analyze'],cmds:['analyze'],modal:false});
+  for(;;){if(J?.on&&!J.fin&&(J===own||J.cmds.includes('analyze'))){jStep('analyze');jCount(Math.min(n,tot),tot,Math.min(8,Math.max(tot-n,0)),true)}
+   const r=await api('analyze',{limit:8});n+=8;if(!r.remaining)break;if(n%40==0)load()}}catch(e){say('解析エラー: '+emsg(e))}
+ finally{analyzing=null;if(own)jEnd(own)}if(n)load()})())}
+// 整理: <ライブラリ>/Unitypackage/<アセット名>/ と <ライブラリ>/AssetsFile/<アセット名>/<種別>/ へ移動
+// 計画の前に必ずスキャンして、DB を実際のファイルの位置に合わせる（移動の追跡で、外で動かされたファイルも登録を引き継ぐ）
+async function organizeFlow(){let j=job({title:'整理の準備中',steps:['scan','register','analyze','plan'],cmds:['scan','analyze','organize']}),p;
+ try{jStep('scan');await api('scan');await load();await analyzeAll();jStep('plan');jCount(null);p=(await api('organize',{dry:true})).plan}catch(e){jEnd(j);return errBox({title:'整理の準備に失敗しました',code:codeOf(e),msg:emsg(e)})}
+ jEnd(j);
+ if(!p.length)return say('整理が必要なファイルはありません');
+ // refolder: 整理済みだが、今のルールではフォルダー名が違うもの（移し直し）
+ const pk=p.filter(m=>m.type=='pkg'&&!m.refolder),fl=p.filter(m=>m.type=='file'&&!m.rest&&!m.refolder),rs=p.filter(m=>m.rest),zp=p.filter(m=>m.type=='zip'),as=new Set(p.filter(m=>m.type!='zip').map(m=>m.asset));
+ const rp=p.filter(m=>m.type=='pkg'&&m.refolder),rf=p.filter(m=>m.type=='file'&&m.refolder);
+ const sh=[...rp.slice(0,10).map(m=>`${m.from.split('/').pop()}  :  Unitypackage/${m.refolder}/  →  Unitypackage/${m.asset}/`),...pk.slice(0,15).map(m=>`${m.from.split('/').pop()}  →  Unitypackage/${m.asset}/`)].join('\n');
+ const rd=[...new Set(rs.map(m=>m.asset))];
+ if(!await ask(`ライブラリ全体を次のとおり整理（移動）します。\n\n.unitypackage ${pk.length} 件 → Unitypackage/<アセット名>/\n付属ファイル ${fl.length} 件 → AssetsFile/<アセット名>/<種別>/\nその他のファイル ${rs.length} 件 → AssetsFile/<フォルダー名>/<種別>/${rd.length?`（${rd.slice(0,8).join(', ')}${rd.length>8?' ほか':''}）`:''}\nライブラリ直下の ZIP ${zp.length} 件 → _zip/\n整理済みでフォルダー名が変わるもの: .unitypackage ${rp.length} 件 / 付属ファイル ${rf.length} 件（移し直し）\nアセット ${as.size} 種類\n\n${sh}${pk.length>15?`\n…ほか ${pk.length-15} 件`:''}\n\n空のフォルダーは削除します。移動記録は data/organize-日時.json に保存します。実行しますか？`,{ok:'整理を実行'}))return;
+ const b=await snap();j=job({title:'ファイルを整理中',doneTitle:'整理完了',steps:['move','done'],cmds:['organize']});jStep('move');
+ let r;try{r=await api('organize',{dry:false});await load()}catch(e){jEnd(j);return errBox({title:'整理に失敗しました',code:'ORGANIZE_FAILED',msg:emsg(e)})}
+ const c=t=>r.done.filter(m=>m.type==t).length;
+ await jFinish(j,b,{summary:`${r.done.length} 件 のファイルを 整理しました。`,errors:r.errors,head:'整理内容',
+  items:[`.unitypackage：${c('pkg')} 件 → Unitypackage/<アセット名>/`,`付属・その他のファイル：${c('file')} 件 → AssetsFile/<アセット名>/<種別>/`,`ZIP：${c('zip')} 件 → _zip/`]})}
+// 格納先を選ぶダイアログ。登録済み移動先 + 接続中ライブラリから選択。戻り値 {dest, moveZip} / キャンセル時 null
+async function pickDest(title,zip){dests=(await api('dests')).items;
+ const o=[...dests.filter(d=>d.online).map(d=>[d.path,'→ '+d.name+'　'+d.path]),...libs.filter(l=>l.path&&!l.offline).map(l=>[l.path,'ライブラリ: '+l.path])];
+ $('#dsel').innerHTML=o.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');
+ $('#dt').textContent=title;$('#mzl').style.display=zip?'flex':'none';$('#mz').checked=false;dlgDone(null);dlg.showModal();
+ return new Promise(res=>{dlgRes=res})}
+// 実行/キャンセル/Esc/閉じる で明示的に結果を返す
+let dlgRes=null;
+function dlgDone(v){const r=dlgRes;dlgRes=null;if(dlg.open)dlg.close();if(r)r(v)}
+function dlgOk(){const v=$('#dsel').value;if(!v)return errBox({title:'フォルダーが選ばれていません',code:'INPUT_REQUIRED',msg:'格納先 / 移動先フォルダーを選択してください。'});dlgDone({dest:v,moveZip:$('#mz').checked})}
+dlg.addEventListener('cancel',e=>{e.preventDefault();dlgDone(null)});
+async function dlgPick(){const p=(await pickPath('folder','格納先 / 移動先にするフォルダーを選択'))[0];if(!p)return;await api('add_dest',{path:p});
+ const op=new Option('→ '+p.split(/[\\/]/).filter(Boolean).pop()+'　'+p,p);$('#dsel').add(op,0);$('#dsel').value=p}
+// 選択パッケージをフォルダーへ移動（タグ・メモは引き継ぎ）
+async function moveSel(list){list=(list||selItems()).filter(i=>!i.missing);
+ if(!list.length)return say('移動するパッケージを選択してください（見つからないファイルは対象外）');
+ const r=await pickDest(`${list.length} 件のパッケージを移動`);if(!r)return;
+ let ok=0;const errs=[],moved=[],b=await snap(),j=job({title:'パッケージを移動中',doneTitle:'移動完了',steps:['move','done'],cmds:['move']});jStep('move');
+ for(const [n,i] of list.entries()){jCount(n,list.length);const x=await api('move',{lib:i.lib,id:i.id,dest:r.dest}).catch(e=>({ok:false,error:emsg(e),code:codeOf(e)}));
+  if(x.ok){ok++;moved.push(`・${i.name} → ${r.dest}`)}else{errs.push(i.name+': '+x.error);jLog('move','失敗：'+i.name+'　'+x.error,'er');
+   await errBox({title:'移動に失敗しました',code:x.code||'MOVE_FAILED',msg:`${i.name}\n${x.error}`})}}
+ sel.clear();if(iw.open)iw.close();cur=null;await load();
+ await jFinish(j,b,{summary:`${ok} 件 のパッケージを 移動しました。`,errors:errs,head:'移動内容',items:moved.length?moved:['移動したパッケージはありません']})}
+// ZIP 一括解凍・登録（インポート）
+async function unzipFlow(mode){let zips;
+ if(mode=='folder'){const p=(await pickPath('folder','ZIP を探すフォルダーを選択'))[0];if(!p)return;const j=job({title:'ZIP ファイルを検索中',steps:['search'],cmds:['find_zips']});jStep('search');
+  try{zips=(await api('find_zips',{path:p})).paths}catch(e){jEnd(j);return errBox({title:'ZIP の検索に失敗しました',code:codeOf(e),msg:emsg(e)})}jEnd(j)}
+ else zips=await pickPath('zip','解凍・登録する ZIP ファイルを選択（複数可）');
+ if(!zips.length)return say('ZIP が見つかりません');
+ const r=await pickDest(`${zips.length} 個の ZIP を解凍して登録`,true);if(!r)return;
+ let found=0,done=0,skip=0;const errs=[],b=await snap();
+ const j=job({title:'ファイルをインポート中',doneTitle:'ファイルインポート完了',steps:['unzip','scan','register','analyze','move','done'],cmds:['unzip']});
+ for(const [n,z] of zips.entries()){const nm=z.split(/[\\/]/).pop();jCount(n,zips.length);jStep('unzip');
+  const x=await api('unzip',{zip:z,dest:r.dest,move_zip:r.moveZip}).catch(e=>({ok:false,error:emsg(e),code:codeOf(e)}));
+  if(!x.ok){errs.push(nm+': '+x.error);jLog('unzip','失敗：'+nm+'　'+x.error,'er');await errBox({title:'インポート処理が失敗しました',code:x.code||'IMPORT_FAILED',msg:`${nm}\n${x.error}`})}
+  else if(x.skipped)skip++;else{done++;found+=x.found;(x.warn||[]).forEach(w=>errs.push(nm+' 内 '+w))}}
+ await load();
+ await jFinish(j,b,{summary:`${done} 件 のファイルが 正常にインポートされました。`+(skip?`（解凍済みのためスキップ ${skip} 件）`:''),errors:errs})}
+async function purge(){const n=allItems.filter(i=>i.missing).length;
+ if(!await ask(`見つからないファイル（${n} 件）の登録を一覧から削除しますか？\n実際のファイルは削除されません。タグ・メモも消えます。\n※未接続ドライブのライブラリは対象外です。`))return;
+ try{const r=await api('purge');say(`${r.removed} 件を削除しました`);load()}catch(e){say('エラー: '+emsg(e))}}
+
+// ---- Setting（ライブラリ・移動先） ----
+function openSet(){renderSet();stw.show()}
+async function renderSet(){dests=(await api('dests')).items;
+ $('#stb').innerHTML=`<h4>ライブラリ（スキャンするフォルダー / ドライブ）</h4>
+ ${libs.filter(l=>l.path).map(l=>`<div class=srow title="${esc(l.path)}"><div>${esc(l.name)}<span class=pp>${esc(l.path)}</span></div><div style="color:var(--dim)">${l.offline?'※未接続':l.count+' 件'}</div><a title="登録解除" onclick="rmLib('${l.key}')">×</a></div>`).join('')||'<div class=empty>未登録</div>'}
+ <div class=tools><a class=bk onclick=addLib()>追加…</a><a class=bk onclick=rescan()>再スキャン</a></div>
+ <h4 style="margin-top:20px">移動先 / 格納先フォルダー</h4>
+ ${dests.map((d,i)=>`<div class=srow title="${esc(d.path)}"><div>→ ${esc(d.name)}<span class=pp>${esc(d.path)}</span></div><div style="color:var(--dim)">${d.online?'':'※未接続'}</div><a title="登録解除" onclick="rmDest(${i})">×</a></div>`).join('')||'<div class=empty>未登録</div>'}
+ <div class=tools><a class=bk onclick=addDest()>追加…</a></div>`}
+async function addDest(){const p=(await pickPath('folder','移動先にするフォルダーを選択'))[0];if(!p)return;await api('add_dest',{path:p});say('移動先に登録しました');renderSet()}
+async function rmDest(i){if(await ask('この移動先の登録を解除しますか？（フォルダーは削除されません）')){await api('rm_dest',{path:dests[i].path});renderSet()}}
+
+// ---- Information ページ（Projects / Data Information / Unity Lists） ----
+async function loadInfo(){try{projects=(await api('projects')).items;psel=new Set([...psel].filter(x=>projects.includes(x)));renderProj();loadLists();
+ if(!$('#dinfo').firstChild)$('#dinfo').innerHTML='<div class=note>集計中…</div>';
+ const s=await api('stats'),nd=[...dups.values()].filter(g=>g.length>1).length,ol=libs.filter(l=>l.path&&l.offline).length;
+ $('#dinfo').innerHTML=`<div class=lab>総ファイル数</div><div class=big>${s.packages+s.files} 個</div>
+  <div class=lab>Unity Package ファイル数</div><div class=big>${s.packages}<span style="margin-left:1.2em">パッケージ</span></div>
+  <div class=note>付属ファイル ${s.files} 個 / 見つからない ${s.missing} 件 / 重複 ${nd} 組 / リストから削除 ${s.hidden} 件 / 登録解除 ${s.excluded} 件<br>ライブラリ ${libs.filter(l=>l.path).length} 件${ol?`（未接続 ${ol} 件）`:''} / 移動先 ${dests.length} 件</div>`}catch(e){say('エラー: '+emsg(e))}}
+// ライブラリのフォルダーをエクスプローラーで開く（Assets で選んでいるライブラリ。「すべて」なら最初の接続中のもの）
+const openDir=p=>openEx(p); // フォルダーはアプリ内の Explorer で開く
+function openLib(){const on=libs.filter(l=>l.path&&!l.offline),l=on.find(x=>x.key==$('#lib').value)||on[0];
+ if(!l)return errBox({title:'開けるライブラリがありません',code:'LIBRARY_OFFLINE',msg:'ライブラリが登録されていないか、未接続です。'});openDir(l.path)}
+
+// ---- Explorer（UI-Samples/Epx.png）: アプリ内のファイルエクスプローラー ----
+// Ex: 左=ドライブと現在のフォルダーまでの道筋 / 右=ファイル名・日付・バージョン。Explorer ページ（EXP）と SELECT ウィンドウ（PK）で共用
+// クリック=選択、ダブルクリック=フォルダーに入る / ファイルを開く（o.onFile）。Backspace=上のフォルダー、Enter=o.onEnter
+// o.ext=表示するファイルの拡張子（正規表現。フォルダーは常に表示）/ o.single=1つだけ選べる / o.dirEnter=クリックでフォルダーに入る
+let exDrv=[],exPrev='i';
+const exKey=p=>p.replace(/\\/g,'/').toLowerCase();
+const exReg=()=>new Map(allItems.map(i=>[exKey(i.path),i])); // 登録済みのパッケージ（バージョン・Assets で表示 用）
+async function exDrives(){if(!exDrv.length)try{exDrv=(await api('drives')).items}catch{}}
+class Ex{
+ constructor(v,p,o={}){Object.assign(this,{v,p,o,cur:'',ent:[],sel:new Set()});
+  this.q('f').addEventListener('keydown',e=>{if(e.key=='Backspace'){e.preventDefault();this.up()}else if(e.key=='Enter'){e.preventDefault();this.o.onEnter?.()}})}
+ q(s){return $('#'+this.p+s)}
+ // quiet=開けなくてもエラーを出さない（前回の場所が無くなっていた場合など）
+ async go(p,pick,quiet){let r;try{r=await api('ls',{path:p})}catch(e){if(!quiet)errBox({title:'フォルダーを開けませんでした',code:'FOLDER_OPEN_FAILED',msg:p+'\n'+emsg(e)});return false}
+  const same=exKey(r.path)==exKey(this.cur||'');this.cur=r.path;this.ent=this.o.ext?r.items.filter(e=>e.dir||this.o.ext.test(e.name)):r.items;
+  this.sel=new Set(pick?[pick.toLowerCase()]:same?[...this.sel].filter(n=>this.ent.some(e=>e.name.toLowerCase()==n)):[]);
+  if(!same&&!pick)this.q('f').scrollTop=0;this.render();
+  if(pick)this.q('f').querySelector('.row.cur')?.scrollIntoView({block:'center'});this.q('f').focus();return true}
+ render(){const v=this.v,drv=this.cur.slice(0,3).toLowerCase(),parts=this.cur.slice(3).split('\\').filter(Boolean);
+  this.q('d').innerHTML=exDrv.map((d,n)=>{const on=d.toLowerCase()==drv;return`<div class="row${on?' on':''}" onclick="${v}.go(exDrv[${n}])"><div><input type=checkbox class=ck tabindex=-1></div><div>${esc(d.replace(/\\$/,'¥'))}</div></div>`+
+   (on?parts.map((x,k)=>`<div class="row ch${k==parts.length-1?' on':''}" style="padding-left:${36+Math.min(k,this.o.ind??8)*14}px" title="${esc(x)}" onclick="${v}.go(${v}.crumb(${k}))"><div>└ ${esc(x)}</div></div>`).join(''):'')}).join('')||'<div class=empty>ドライブが見つかりません</div>';
+  this.q('p').textContent=this.cur;const reg=exReg();
+  this.q('f').innerHTML=`<div class="row hd"><div></div><div>ファイル名</div><div>日付</div><div>バージョン</div></div>`+(this.ent.length?this.ent.map((e,n)=>{
+   const it=!e.dir&&reg.get(exKey(this.path(e))),ver=e.dir?'-':it?vOf(it)||'-':/\.unitypackage$/i.test(e.name)&&verOf(e.name.replace(/\.unitypackage$/i,''))?.ver||'-',on=this.sel.has(e.name.toLowerCase());
+   return`<div class="row${e.dir?' fo':''}${it?' pk':''}${on?' cur':''}" title="${esc(e.name)}${it?'\n登録済み: '+esc(it.name):''}" onclick="${v}.tg(${n})" ondblclick="${v}.dbl(${n})"><div><input type=checkbox class=ck ${on?'checked':''} onclick="event.stopPropagation();${v}.tg(${n})"></div><div>${esc(e.name)}</div><div>${fday(e.mtime)}</div><div>${esc(ver)}</div></div>`}).join(''):`<div class=empty>${this.o.ext?(this===PK&&pkType=='folder'?'フォルダーがありません':'対象のファイル・フォルダーがありません'):'空のフォルダーです'}</div>`);
+  const nd=this.ent.filter(e=>e.dir).length;this.q('n').textContent=`フォルダー ${nd} / ファイル ${this.ent.length-nd}`+(this.sel.size?` / 選択 ${this.sel.size}`:'');this.o.onRender?.()}
+ crumb(k){return this.cur.slice(0,3)+this.cur.slice(3).split('\\').filter(Boolean).slice(0,k+1).join('\\')}
+ path(e){return this.cur.replace(/\\?$/,'\\')+e.name}
+ tg(n){const e=this.ent[n];if(e.dir&&this.o.dirEnter)return this.go(this.path(e));const k=e.name.toLowerCase();
+  if(this.sel.has(k))this.sel.delete(k);else{if(this.o.single)this.sel.clear();this.sel.add(k)}this.render()}
+ dbl(n){const e=this.ent[n];if(e.dir)return this.go(this.path(e));this.o.onFile?.(e)}
+ up(){const p=this.cur.replace(/\\$/,''),i=p.lastIndexOf('\\');if(i<2)return;this.go(p.slice(0,i)+(i==2?'\\':''),p.slice(i+1))}
+ selEnt(){return this.ent.filter(e=>this.sel.has(e.name.toLowerCase()))}
+}
+// ---- Explorer ページ（Information タブの中）----
+const openFile=p=>api('open',{path:p}).catch(x=>errBox({title:'ファイルを開けませんでした',code:'FILE_OPEN_FAILED',msg:p+'\n'+emsg(x)}));
+const EXP=new Ex('EXP','ex',{onFile:e=>openFile(EXP.path(e)),onEnter:()=>exOpenSel()});
+async function openEx(p,pick){if(tab!='e')exPrev=tab;tabTo('e');await exDrives();await EXP.go(p||EXP.cur||exDrv[0]||'C:\\',pick)}
+function exBack(){tabTo(exPrev&&exPrev!='e'?exPrev:'i')}
+function exOpenSel(){const s=EXP.selEnt();if(!s.length)return say('ファイルかフォルダーを選択してください');if(s.length==1&&s[0].dir)return EXP.go(EXP.path(s[0]));
+ s.filter(e=>!e.dir).forEach(e=>openFile(EXP.path(e)))}
+function exAssets(){const reg=exReg(),it=EXP.selEnt().map(e=>reg.get(exKey(EXP.path(e)))).filter(Boolean);
+ if(!it.length)return say('登録済みの .unitypackage を選択してください');tabTo('a');show(it[0].lib,it[0].id)}
+
+// ---- SELECT ウィンドウ: pickPath(種類, 見出し) → Promise<選んだパスの配列>（キャンセルは []）----
+// 種類: folder=フォルダー1つ（選んだフォルダー、選んでいなければ今開いているフォルダー）/ file=.unitypackage（複数可）/ zip=.zip（複数可）
+// 始める場所: 前回その種類で選んだフォルダー → 接続中の最初のライブラリ → 最初のドライブ
+const PK=new Ex('PK','pk',{onFile:e=>{PK.sel=new Set([e.name.toLowerCase()]);pkOk()},onEnter:()=>pkOk(),onRender:()=>pkStat()});
+let pkr=null,pkType='folder';
+const lsGet=k=>{try{return localStorage.getItem(k)}catch{return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+async function pickPath(type,title){if(pkr)pkDone(null);pkType=type;
+ Object.assign(PK.o,{ext:type=='zip'?/\.zip$/i:type=='file'?/\.unitypackage$/i:/(?!)/,ind:2,single:type=='folder',dirEnter:type!='folder'});
+ $('#pkh').textContent=title||(type=='folder'?'フォルダーを選択':'ファイルを選択');$('#pkok').textContent=type=='folder'?'このフォルダーを選択':'選択';
+ const p=new Promise(r=>{pkr=r});pkw.showModal();await exDrives();PK.cur='';
+ const st=[lsGet('upm.pick.'+type),libs.find(l=>l.path&&!l.offline)?.path,...exDrv].filter(Boolean);
+ for(const x of st)if(await PK.go(x,null,true))break;
+ if(!PK.cur)PK.render();return p}
+function pkSel(){const s=PK.selEnt();return pkType=='folder'?[s.length?PK.path(s[0]):PK.cur].filter(Boolean):s.filter(e=>!e.dir).map(e=>PK.path(e))}
+function pkStat(){const r=pkSel(),el=$('#pks');el.classList.toggle('ng',!r.length);
+ el.textContent=r.length?(r.length==1?'選択: '+r[0]:`選択: ${r.length} 件`):(pkType=='zip'?'ZIP ファイルを選択してください（複数可）':'.unitypackage を選択してください（複数可）')}
+function pkOk(){const r=pkSel();if(!r.length)return pkStat();lsSet('upm.pick.'+pkType,PK.cur);pkDone(r)}
+function pkDone(v){const r=pkr;pkr=null;if(pkw.open)pkw.close();r?.(v||[])}
+pkw.addEventListener('close',()=>{const r=pkr;pkr=null;r?.([])}); // Esc・右上の赤い四角はキャンセル
+
+// ---- File Graph（UI-Samples/S-00, S-01）: ライブラリごとに パッケージ / 付属（アセット）ファイル / 未登録 / 空き ----
+let graph=[],gsel=null;
+const GL={pkg:'パッケージファイル',asset:'アセットファイル',other:'未登録',free:'空き'};
+const gsz=b=>b==null?'- GB':b>=1024**3?(b/1024**3).toFixed(2)+'GB':b>=1024**2?(b/1024**2).toFixed(1)+'MB':b>=1024?(b/1024).toFixed(0)+'KB':b+'B';
+async function loadGraph(){if(!graph.length)$('#gsc').innerHTML='<div class=note>集計中…（ライブラリのフォルダーを確認しています）</div>';
+ try{graph=(await api('graph')).items;renderGraph()}catch(e){$('#gsc').innerHTML='';errBox({title:'ファイルグラフを作れませんでした',code:codeOf(e),msg:emsg(e)})}}
+function renderGraph(){
+ if(!graph.length){$('#gsc').innerHTML='<div class=empty>ライブラリが登録されていません（[ File ] から追加）</div>';return}
+ $('#gsc').innerHTML=graph.map((g,i)=>{
+  if(g.offline)return`<div class=gl><div class=sub>Package Folder ${esc(g.path)}</div><div class=note>未接続のため表示できません</div></div>`;
+  const ps=[...g.parts,{k:'free',b:g.free,dir:g.path}];
+  // 幅は容量の平方根に比例（空きが大きくても使用中の内訳が読めるように）。小さいものも最低幅で表示
+  return`<div class=gl id=gl${i}><div class=sub>Package Folder ${esc(g.path)}</div><div class=gbar>${ps.map(p=>`<div class="gseg ${p.k}${gsel?.key==g.key&&gsel.k==p.k?' on':''}" style="flex:${Math.sqrt(p.b||0)+1e3} 1 0" onclick="gpick(${i},'${p.k}')"><b>${GL[p.k]}</b><i>${p.k=='free'?gsz(p.b):`${p.n}項目/${gsz(p.b)}`}</i></div>`).join('')}</div>
+   <div class=gdet>${gsel?.key==g.key?gdet(g,ps.find(p=>p.k==gsel.k)):'<div class=hint>選択して概要を表示</div>'}</div></div>`}).join('');
+ gline()}
+function gdet(g,p){const pc=b=>!g.total?'-':b>0&&b/g.total<.01?'<1':Math.round(b/g.total*100),used=g.total!=null&&g.free!=null?g.total-g.free:null;
+ const tx=p.k=='free'?`空き ${gsz(g.free)} / 全体 ${gsz(g.total)}<br>ディスク容量 ${pc(used)}% を使用中（このライブラリ以外のファイルを含む）`
+  :`ファイル ${p.n} 項目&nbsp; ${gsz(p.b)} 使用中<br>ディスク容量 ${pc(p.b)}% を使用中`;
+ return`<i class="gcn a"></i><i class="gcn b"></i><div class=gh>${GL[p.k]}</div><div class=gtx>${tx}</div><a class="gbtn" style="margin-top:28px" onclick="openDir('${esc(p.dir).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">ファイルエクスプローラ</a>`}
+const gpick=(i,k)=>{const g=graph[i];gsel=gsel?.key==g.key&&gsel.k==k?null:{key:g.key,k};renderGraph()};
+// 選んだ部分の下端中央から、概要の見出しまで緑の線を引く（S-01）
+function gline(){const i=graph.findIndex(g=>g.key==gsel?.key);if(i<0)return;const el=$('#gl'+i),s=el?.querySelector('.gseg.on');if(!s)return;
+ const d=el.querySelector('.gdet'),x=s.getBoundingClientRect(),o=d.getBoundingClientRect(),cx=x.left+x.width/2-o.left;
+ Object.assign(d.querySelector('.gcn.a').style,{left:'8px',top:'0',width:Math.max(cx-8,0)+'px',height:'32px',borderRightWidth:'3px',borderBottomWidth:'3px'});
+ Object.assign(d.querySelector('.gcn.b').style,{left:'8px',top:'32px',width:'24px',height:'54px',borderLeftWidth:'3px',borderBottomWidth:'3px'})}
+window.addEventListener('resize',()=>{if(tab=='g')gline()});
+function renderProj(){$('#psc').innerHTML=projects.length?projects.map((x,n)=>`<div class="row pr" title="${esc(x)}" onclick="ptg(${n})"><div><input type=checkbox class=ck ${psel.has(x)?'checked':''} onclick="event.stopPropagation();ptg(${n})"></div><div>${esc(x.split(/[\\/]/).filter(Boolean).pop())}<span class=pp>${esc(x)}</span></div></div>`).join(''):'<div class=empty>まだありません（プロジェクトに導入… で追加）</div>'}
+const ptg=n=>{const x=projects[n];psel.has(x)?psel.delete(x):psel.add(x);renderProj()};
+async function installCs(){try{const p=(await pickPath('folder','拡張を導入する Unity プロジェクトのフォルダーを選択'))[0];if(!p)return;const r=await api('install_cs',{path:p});if(r.dest){say('導入しました: '+r.dest);if(tab=='i')loadInfo()}}catch(e){errBox({title:'拡張の導入に失敗しました',code:'INSTALL_FAILED',msg:emsg(e)})}}
+async function updateCs(paths){try{const r=await api('update_cs',{paths:paths||[]});say(`更新 ${r.done} 件`+(r.skipped.length?` / 見つからない ${r.skipped.length} 件`:''))}catch(e){errBox({title:'拡張の更新に失敗しました',code:'INSTALL_FAILED',msg:emsg(e)})}}
+function updProj(){if(!psel.size)return say('プロジェクトを選択してください');updateCs([...psel])}
+async function rmProj(){if(!psel.size)return say('プロジェクトを選択してください');if(!await ask(`${psel.size} 件のプロジェクトを連携一覧から外しますか？\n（プロジェクト内の UPMBridge.cs は削除されません）`))return;await api('rm_project',{paths:[...psel]});psel.clear();loadInfo()}
+
+// ---- Unity用リスト（data/lists.json） ----
+let ulists=[],ucur=null,lpending=[];
+async function toList(list){list=list||selItems();
+ if(!list.length)return say('リストに追加するパッケージを選択してください');
+ lpending=list.map(i=>i.path);ulists=(await api('ulists')).items;
+ $('#lnames').innerHTML=ulists.map(l=>`<option value="${esc(l.name)}">`).join('');
+ $('#ldt').textContent=`${list.length} 件を Unity用リストに追加`;$('#lname').value=ucur||ulists[0]?.name||'';ldlg.showModal();$('#lname').select()}
+async function ldlgOk(){const name=$('#lname').value.trim();if(!name)return errBox({title:'リスト名がありません',code:'INPUT_REQUIRED',msg:'リスト名を入力してください。'});
+ if(!lpending){try{if(name!==ucur)await api('ulist_rename',{name:ucur,to:name});ucur=name;ldlg.close();loadLists()}catch(e){errBox({title:'名前を変更できませんでした',code:'LIST_FAILED',msg:emsg(e)})}return} // 名前の変更
+ try{const r=await api('ulist_add',{name,paths:lpending});ldlg.close();ucur=name;say(`「${name}」に ${r.added} 件追加しました`+(r.added<lpending.length?`（既にある ${lpending.length-r.added} 件は除外）`:''))}catch(e){errBox({title:'リストに追加できませんでした',code:'LIST_FAILED',msg:emsg(e)})}}
+$('#lname').addEventListener('keydown',e=>{if(e.key=='Enter')ldlgOk()});
+const byP=new Map();
+async function loadLists(){ulists=(await api('ulists')).items;if(!ulists.some(l=>l.name==ucur))ucur=ulists[0]?.name??null;
+ byP.clear();for(const i of allItems)byP.set(i.path.replace(/\\/g,'/').toLowerCase(),i);
+ $('#lt').innerHTML=ulists.length?ulists.map((l,n)=>`<div class="row ln${l.name==ucur?' cur':''}" onclick="ucur=ulists[${n}].name;loadLists()"><div>${esc(l.name)}</div><div style="text-align:right">${l.paths.length} 件</div></div>`).join(''):'<div class=empty>リストはまだありません（Assets で選択 → [ File ] > 選択をUnity用リストに追加…）</div>';
+ const l=curL();
+ $('#lops').innerHTML=l?`<span style="font-size:.9em">${esc(l.name)}</span><a class=bk onclick=renList()>名前を変更</a><a class=bk onclick=delList()>リストを削除</a><a class=bk onclick="tabTo('a')">Assets から追加…</a>`:'';
+ $('#lsc').innerHTML=l?(l.paths.map((p,n)=>{const i=byP.get(p.replace(/\\/g,'/').toLowerCase());
+  return `<div class="row li${i&&!i.missing?'':' miss'}" title="${esc(p)}"><div style="color:var(--dim)">${n+1}</div><div>${esc(i?i.name:p.split(/[\\/]/).pop().replace(/\.unitypackage$/i,''))}${i?'':' <span class=bd>UPM未登録</span>'}${i&&i.missing?' <span class=bd>見つかりません</span>':''}</div><div>${i?fmt(i.size):''}</div>
+  <div style="text-align:right"><button title="上へ" onclick="lmv(${n},-1)">↑</button><button title="下へ" onclick="lmv(${n},1)">↓</button><button title="リストから外す" onclick="lrm(${n})">×</button></div></div>`}).join('')||'<div class=empty>空のリストです</div>'):''}
+const curL=()=>ulists.find(l=>l.name==ucur);
+async function lmv(n,dir){await api('ulist_move',{name:ucur,path:curL().paths[n],dir});loadLists()}
+async function lrm(n){await api('ulist_rm_item',{name:ucur,path:curL().paths[n]});loadLists()}
+async function delList(){if(!await ask(`リスト「${ucur}」を削除しますか？（パッケージ本体は削除されません）`))return;await api('ulist_delete',{name:ucur});ucur=null;loadLists()}
+function renList(){$('#ldt').textContent='リスト名を変更';$('#lnames').innerHTML='';$('#lname').value=ucur;lpending=null;ldlg.showModal()}
+
+// ---- Journal ----
+async function loadJ(){const t=(await api('journal')).items;
+ $('#jsc').innerHTML=t.map(j=>`<div class="row jr"><div>${new Date(j.ts).toLocaleString('ja-JP')}</div><div>${esc(j.action)}</div><div title="${esc(j.detail)}">${esc(j.detail)}</div></div>`).join('')||'<div class=empty>履歴はありません</div>'}
+async function clearJ(){if(!await ask('操作履歴をすべて消去しますか？'))return;await api('clear_journal');loadJ()}
+
+// ================= 起動画面（System Loading → File List Loading） =================
+let SPL=true;
+function sp(t,r){if(t!=null)$('#spt').textContent=t;if(r!=null)$('#spb').style.width=r*100+'%'}
+function splashProg(ev){if(ev.m)sp(null,.45+.5*Math.min(1,ev.n/ev.m))}
+async function boot(){sp('System Loading…',.08);let r={ok:true};try{r=await api('ready')}catch(e){r={ok:false,code:codeOf(e),msg:emsg(e)}}
+ if(!r.ok){sp('System Error',null);await errBox({title:'UPM を起動できません',code:r.code||'RUBY_NOT_FOUND',msg:r.msg||''});return api('quit')}sp(null,.3);await load();sp('File List Loading…',.45);await rescan(1);sp(null,1);
+ await new Promise(r=>setTimeout(r,280));SPL=false;$('#splash').classList.add('out');setTimeout(()=>$('#splash').remove(),400);analyzeAll()}
+boot();
+</script></body></html>
