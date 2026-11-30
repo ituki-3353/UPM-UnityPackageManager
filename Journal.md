@@ -686,3 +686,11 @@ files テーブル: 付属ファイル（path, name, asset, kind, size, mtime, p
   インストーラ（dist/UPM-Setup-0.2.2-beta.exe）を作成し、build.rb の確認が通った（リリースはしていない）。
 - README.txt・初心者向け手順書.md に、7-Zip で解凍すること・パスワード付き ZIP の扱いを追記。
 - exe化: 0.2.2 beta。backup/2026-11-30_3 に変更前（0.2.1 beta）を退避、前々回の backup/2026-11-30_2/UPM.exe を削除。
+
+## 2026-11-30 Release v0.2.2-beta
+- 依頼: 「リリースして」。
+- インストーラを最新のソース（コミット 1bbebb9）から作り直し（前回の作成後に README を直したため）。dist/UPM-Setup-0.2.2-beta.exe（81.8 MB）。
+- タグ v0.2.2-beta（1bbebb9）を push → Release「UPM 0.2.2 beta」を Latest として作成。
+  添付: UPM-Setup-0.2.2-beta.exe、初心者向け手順書.md（ファイル名 UPM-Guide-ja.md、表示名は日本語）。
+  説明: インストール方法、0.1.0 からの変更点（7-Zip での解凍 / ― ☐ ✕ の修正 / 番号の付け直し）、ベータ版の注意。
+- 考察: プレリリース扱いにすると、Latest が ― ☐ ✕ の不具合がある 0.1.0 のままになるため、通常のリリース（Latest）にした。版がベータであることはタイトルと説明に書いた。
