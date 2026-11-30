@@ -604,3 +604,5 @@ files テーブル: 付属ファイル（path, name, asset, kind, size, mtime, p
   直下の LICENSE は UPM 自体の MIT License にし、build.rb は Electron / Chromium のライセンスを node_modules/electron/dist から LICENSE.electron.txt / LICENSES.chromium.html として同梱、
   UPM の LICENSE は LICENSE.txt として同梱するように変更。インストーラを作り直して確認（アプリの中身は同じなので版は 0.8.7 のまま。exe 化は不要）。
 - Release: タグ v0.8.7、添付は dist/UPM-Setup-0.8.7.exe と 初心者向け手順書.md。
+- Release 作成: 認証情報を取り出して API を呼ぶ方法は自動実行が拒否されたため、GitHub CLI（gh）を winget でユーザーにインストールし、ユーザーが gh auth login --web でサインイン → gh release create v0.8.7（インストーラと手順書を添付）。
+  https://github.com/ituki-3353/UPM-UnityPackageManager/releases/tag/v0.8.7
