@@ -13,7 +13,7 @@ def out(x) = $stdout.write(JSON.generate(x))
 $pt = -1.0
 #   s=手順（画面の Executing の手順一覧: unzip / scan / register / analyze / plan / move / search）。省略時は処理名から決める
 STEP = { 'スキャン' => 'scan', '付属ファイルの確認' => 'scan', 'ZIP の検索' => 'search', 'パッケージ情報登録' => 'register', 'ファイルの追加' => 'register',
-         'アセット名の読み取り' => 'analyze', '整理の計画' => 'plan', '移動・整理' => 'move', '移動' => 'move', '解凍' => 'unzip', '解凍（ZIP 内の ZIP）' => 'unzip' }.freeze
+         'アセット名の読み取り' => 'analyze', '整理の計画' => 'plan', '移動・整理' => 'move', '移動' => 'move', 'ファイル構造の解析' => 'classify', 'Web検索' => 'classify', '解凍' => 'unzip', '解凍（ZIP 内の ZIP）' => 'unzip' }.freeze
 def prog(t, n = nil, m = nil, f = nil, v = nil, p: nil, force: false, s: nil)
   now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   return unless force || now - $pt >= 0.08
@@ -22,6 +22,8 @@ rescue StandardError
   nil
 end
 
+FORMAT = 3 # データの形式（DB の user_version / index.json / organize-*.json）。0.3.0 のセット構造
+SET_COLS = { 'setdir' => "TEXT DEFAULT ''", 'zip' => "TEXT DEFAULT ''" }.freeze
 # 指定ファイル用DB(files) + 登録したフォルダー/ドライブごとの DB(<root>/.upm.db)
 def libs
   l = [{ 'key' => 'files', 'name' => '指定ファイル', 'path' => nil, 'db' => File.join(DATA, 'files.db') }]
@@ -47,8 +49,10 @@ def open_db(l)
   # version=バージョン / meta=解析済みの "size:mtime"
   have = db.execute('PRAGMA table_info(packages)').map { _1['name'] }
   # hidden=1: 画面の「リストから削除」で一覧から隠したもの
-  { 'ctime' => 'INTEGER DEFAULT 0', 'asset' => "TEXT DEFAULT ''", 'aroot' => "TEXT DEFAULT ''", 'version' => "TEXT DEFAULT ''", 'meta' => "TEXT DEFAULT ''", 'hidden' => 'INTEGER DEFAULT 0' }
+  { 'ctime' => 'INTEGER DEFAULT 0', 'asset' => "TEXT DEFAULT ''", 'aroot' => "TEXT DEFAULT ''", 'version' => "TEXT DEFAULT ''", 'meta' => "TEXT DEFAULT ''", 'hidden' => 'INTEGER DEFAULT 0', **CLS_COLS, **SET_COLS }
     .each { |c, t| db.execute("ALTER TABLE packages ADD COLUMN #{c} #{t}") unless have.include?(c) }
+  db.execute("ALTER TABLE files ADD COLUMN setdir TEXT DEFAULT ''") unless db.execute('PRAGMA table_info(files)').any? { _1['name'] == 'setdir' }
+  db.execute('PRAGMA user_version=3') if db.get_first_value('PRAGMA user_version').to_i < 3 # DB の形式（3 = 0.3.0 のセット構造）
   db
 rescue SQLite3::Exception
   nil
@@ -96,18 +100,10 @@ GENERIC = %w[assets packages scripts script editor runtime prefabs prefab materi
 # .unitypackage（gzip + tar）内の <guid>/pathname を読み、全アセットに共通するフォルダーをアセット名とする
 #   Assets/Author/AssetName/... → AssetName。末尾が Scripts/Materials 等の汎用名なら1つ上。Assets 直下しか共通でなければ nil
 def read_asset(path, fname = File.basename(path, '.*'), &pr)
-  pn = {}; files = {}
-  File.open(path, 'rb') do |io|
-    sz = [io.size, 1].max; gz = Zlib::GzipReader.new(io)
-    Gem::Package::TarReader.new(gz).each do |e|
-      pr&.call(io.pos.fdiv(sz))
-      g, f = e.full_name.sub(%r{\A\./}, '').split('/', 2); next unless f
-      if f == 'pathname' then pn[g] = e.read.to_s.lines.first.to_s.strip.force_encoding('UTF-8').scrub
-      elsif f == 'asset' then files[g] = true end
-    end
-  ensure
-    gz&.close rescue nil
-  end
+  pn, files, sig = read_pkg(path, &pr)
+  [*asset_from(pn, files, fname), sig]
+end
+def asset_from(pn, files, fname)
   dirs = pn.map { |g, p| (files[g] ? File.dirname(p) : p).tr('\\', '/').split('/').reject(&:empty?) }.reject(&:empty?)
   a = dirs.select { _1[0].casecmp?('Assets') }; dirs = a unless a.empty?
   return [nil, nil] if dirs.empty?
@@ -129,10 +125,14 @@ def analyze(l, db, limit, only = nil)
   n = [rows.size, limit].min
   rows.first(limit).each_with_index do |r, i|
     prog('アセット名の読み取り', i + 1, n, r['path'], '解析', force: true)
-    asset, root = (read_asset(r['path'], r['name']) { |p| prog('アセット名の読み取り', i + 1, n, r['path'], '解析', p: p) } rescue [nil, nil])
+    asset, root, sig = (read_asset(r['path'], r['name']) { |p| prog('アセット名の読み取り', i + 1, n, r['path'], '解析', p: p) } rescue [nil, nil, nil])
     v = ver_of(r['name']) || ver_of(asset)
     plog('analyze', "解析：#{r['name']} → アセット名 #{asset || '(読み取れず。ファイル名を使用)'}#{v ? " / バージョン #{v}" : ''}")
     db.execute('UPDATE packages SET asset=?, aroot=?, version=?, meta=? WHERE id=?', [asset.to_s, root.to_s, v.to_s, "#{r['size']}:#{r['mtime']}", r['id']])
+    if sig
+      db.execute('UPDATE packages SET sig=?, sigm=? WHERE id=?', [JSON.generate(sig), sig_key(r), r['id']])
+      save_class(db, clean(db.get_first_row('SELECT * FROM packages WHERE id=?', [r['id']])))
+    end
   end
   [rows.size - [rows.size, limit].min, [rows.size, limit].min]
 end
@@ -162,8 +162,10 @@ def all_rows
     t = r; 5.times { t = t['parent'] || break }
     r['folder'] = safe(strip_ver(t['name']))
   end
-  rows.each { _1.delete('parent') }
+  rows.each { |r| r.delete('parent'); r['set'] = r['setdir'].to_s.split('/').last.to_s; r['zip'] = zip_of(r) }
 end
+
+require_relative 'classify'
 
 # root 以下の拡張子 ext のファイルの絶対パス（ドットで始まるもの・ごみ箱は対象外。大文字小文字は区別しない）
 def find_ext(root, ext, on_dir: nil) = walk(root, on_dir: on_dir, &SCAN_SKIP).filter_map { |r, dir| File.join(root, r) if !dir && !r.split('/').last.start_with?('.') && r.downcase.end_with?(ext) }
@@ -199,8 +201,6 @@ rescue StandardError, LoadError
 end
 
 # ---------- 自動整理 ----------
-#   <ライブラリ>/Unitypackage/<アセット名>/<ファイル>.unitypackage
-#   <ライブラリ>/AssetsFile/<アセット名>/<種別>/<ファイル>  … .unitypackage と同じフォルダー以下にあった付属ファイル
 KINDS = { 'Document' => %w[txt pdf md html htm doc docx rtf url xlsx csv json], 'Image' => %w[png jpg jpeg gif bmp psd tga tif tiff webp clip svg exr hdr ico],
           'Model' => %w[fbx blend blend1 obj dae 3ds max ma mb vrm glb gltf stl], 'Audio' => %w[wav mp3 ogg flac m4a aac],
           'Video' => %w[mp4 mov avi webm mkv], 'Archive' => %w[zip 7z rar gz tar lzh] }.freeze
@@ -309,149 +309,141 @@ def move_file(from, to)
   end
 end
 
-# 整理の計画（dry）または実行。root=整理先ライブラリ、rows=all_rows の中のこのライブラリ分、only=対象を絞る .unitypackage パス
-def organize(l, db, root, rows, dry, only = nil)
-  op = File.join(root, 'Unitypackage'); oa = File.join(root, 'AssetsFile')
-  live = rows.select { _1['missing'].to_i.zero? && under?(_1['path'], root) && File.file?(_1['path']) }
-  todo = live.reject { under?(_1['path'], op) || under?(_1['path'], oa) }
-  todo = todo.select { |r| only.any? { |o| o.casecmp?(r['path']) } } if only
-  paths = live.map { _1['path'] }; plan = []; done = []; errs = []
-  todo.group_by { att_dir(_1['path'], root, paths) }.each do |ad, g|
-    g.each { |r| plan << { 'type' => 'pkg', 'lib' => l['key'], 'id' => r['id'], 'from' => r['path'], 'to' => File.join(op, r['folder'], File.basename(r['path'])), 'asset' => r['folder'] } }
-    next unless ad && Dir.exist?(ad)
-    pri = g.find { _1['dlc_of'].nil? } || g.first # 付属ファイルはそのフォルダーの本体（DLCでない方）に紐づけ
-    walk(ad).each do |f, dir|
-      fp = File.join(ad, f)
-      next if dir || f.downcase.end_with?('.unitypackage') || File.basename(f) == '.upm.db' || paths.any? { _1.casecmp?(fp) }
-      plan << { 'type' => 'file', 'lib' => l['key'], 'from' => fp, 'to' => File.join(oa, pri['folder'], kind_of(f), File.basename(f)),
-                'asset' => pri['folder'], 'kind' => kind_of(f), 'pkg' => pri['path'], 'dir' => ad }
+# ---------- セット（0.3.0〜）: パッケージと付属ファイルを同じフォルダーに置く ----------
+#   <ライブラリ>/<ZIP名>/…   ZIP の中身をそのまま（フォルダー名は ZIP と同じ）
+#   <ライブラリ>/<パッケージ名>/…   ZIP ではない単体のパッケージ
+#   packages.setdir / files.setdir = セットのフォルダー（ライブラリからの相対パス。'' はセットなし）、packages.zip = 元の ZIP 名
+#   0.2 までの Unitypackage/<名>/ と AssetsFile/<名>/<種別>/ は「旧構造」として読み、「整理を実行」で新しい構造へ移す
+LEGACY = %w[unitypackage assetsfile].freeze
+def legacy?(rel) = LEGACY.include?(rel.split('/')[0].to_s.downcase)
+def rel_of(p, root) = (b = root.chomp('/') + '/').then { p.downcase.start_with?(b.downcase) ? p[b.size..] : nil }
+def zip_of(r) = r['zip'].to_s.empty? ? r['memo'].to_s[/ZIP:\s*([^\n]+?)\s*(?:\n|\z)/, 1].to_s : r['zip']
+def stem(n) = n.to_s.sub(/\.(zip|unitypackage)\z/i, '')
+# 分かっている ZIP の名前（拡張子なし）。キー=記号を除いた小文字
+def zip_stems(root, rows = [])
+  z = (cfg['unzipped'] || []).map { _1.split('|').first } + rows.map { zip_of(_1) }
+  d = File.join(root, '_zip'); z += Dir.children(d).grep(/\.zip\z/i) if Dir.exist?(d)
+  z.reject { _1.to_s.empty? }.to_h { [norm(stem(_1)), stem(_1)] }
+end
+# パッケージのセットのフォルダー（相対パス）。決め方: 登録済みの値 → ZIP と同じ名前の親フォルダー → 他のパッケージを含まない範囲で最も上の親
+def set_of(r, root, paths, zs)
+  rel = rel_of(r['path'], root) or return ''
+  ps = rel.split('/'); return '' if ps.size < 2
+  return "Unitypackage/#{ps[1]}" if legacy?(rel) && ps.size > 2
+  old = r['setdir'].to_s
+  return old if !old.empty? && !legacy?(old) && rel.downcase.start_with?(old.downcase + '/')
+  i = (0...ps.size - 1).find { |k| !%w[_zip].include?(ps[k].downcase) && zs.key?(norm(ps[k])) }
+  return ps[0..i].join('/') if i
+  d = att_dir(r['path'], root, paths)
+  d && rel_of(d, root).to_s
+end
+# パッケージの setdir / zip と、付属ファイル（files）を実際の配置に合わせる。all = [[ルートからの相対パス, フォルダー?, サイズ, 更新], …]
+#   full=true: ライブラリ全体の一覧（見つからないものを missing にする）
+def sync_sets(l, db, all, full: true)
+  root = l['path']; rows = db.execute('SELECT * FROM packages WHERE missing=0').map { clean(_1) }
+  paths = rows.map { _1['path'] }; zs = zip_stems(root, rows); sets = Hash.new { |h, k| h[k] = [] }
+  rows.each do |r|
+    sd = set_of(r, root, paths, zs).to_s; z = zip_of(r); z = zs[norm(sd.split('/').last)].to_s.then { _1.empty? ? '' : "#{_1}.zip" } if z.empty? && !sd.empty? && !legacy?(sd)
+    db.execute('UPDATE packages SET setdir=?, zip=? WHERE id=?', [sd, z, r['id']]) if r['setdir'] != sd || r['zip'].to_s != z
+    sets[sd.downcase] << [sd, r['path']] unless sd.empty?
+  end
+  fs = all.filter_map do |rel, dir, sz, mt|
+    ps = rel.split('/')
+    next if dir || ps.size < 2 || ps.any? { _1.start_with?('.') } || ps[0].casecmp?('_zip') || rel.downcase.end_with?('.unitypackage')
+    if ps[0].casecmp?('AssetsFile') then (sd = "Unitypackage/#{ps[1]}") if ps.size > 2
+    else k = (1...ps.size).map { ps[0, _1].join('/') }.reverse.find { sets.key?(_1.downcase) }; sd = k && sets[k.downcase][0][0] end
+    sd && [File.join(root, rel), sd, sz, mt]
+  end
+  here = fs.to_h { [_1[0], true] }; old = db.execute('SELECT id, path, name, size FROM files'); known = old.to_h { [_1['path'], true] }
+  lost = old.reject { here[_1['path']] }.group_by { [_1['name'].to_s.downcase, _1['size']] }; mv = 0
+  db.execute('UPDATE files SET missing=1') if full
+  fs.each_with_index do |(fp, sd, sz, mt), i|
+    prog('付属ファイルの確認', i + 1, fs.size, fp, '確認'); g = sets[sd.downcase]; pkg = g.size == 1 ? g[0][1] : ''
+    a = [sd.split('/').last, kind_of(fp), sd, sz, mt]
+    if full && !known[fp] && (o = lost[[File.basename(fp).downcase, sz]]&.shift)
+      db.execute('UPDATE files SET path=?, asset=?, kind=?, setdir=?, size=?, mtime=?, pkg=?, missing=0 WHERE id=?', [fp, *a, pkg, o['id']]); mv += 1; next
     end
+    db.execute('INSERT INTO files(path,name,asset,kind,setdir,size,mtime,pkg) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET asset=excluded.asset, kind=excluded.kind, setdir=excluded.setdir, size=excluded.size, mtime=excluded.mtime, pkg=CASE WHEN excluded.pkg != \'\' THEN excluded.pkg ELSE files.pkg END, missing=0',
+               [fp, File.basename(fp), *a, pkg])
   end
-  prog('整理の計画', nil, nil, root, '確認', force: true) unless only
-  regone = [] # 移し直しで空になる AssetsFile/<旧名>/
-  unless only # 「整理を実行」はライブラリ全体が対象
-    plan.concat(organize_rest(l, root, live, plan))
-    plan.concat(organize_refolder(l, live, op, oa, regone))
+  plog('register', "付属ファイルの移動を検知：#{mv} 件（登録を新しい場所に更新）") if mv.positive?
+end
+
+# 過去の整理の記録（data/organize-*.json）: 移動後のパス → 移動前のパス
+def move_log
+  @move_log ||= Dir[File.join(DATA.tr('\\', '/'), 'organize-*.json')].sort.flat_map { |f| (JSON.parse(File.read(f, encoding: 'UTF-8'))['moves'] rescue []) || [] }.to_h { [_1['to'].downcase, _1['from']] }
+end
+def origin(p) = 10.times { p = move_log[p.downcase] || (break p) }.then { _1.is_a?(Integer) ? p : _1 }
+
+# 整理の計画（dry）または実行
+#   1) 旧構造（Unitypackage / AssetsFile）→ 記録をたどって元の配置へ。記録が無ければ <ZIP名>/ か <パッケージ名>/
+#   2) ライブラリ直下の .unitypackage → <パッケージ名>/、直下の .zip → _zip/
+#   セットのフォルダーにあるもの・その他のファイルは動かさない
+def organize(l, db, root, rows, dry)
+  live = rows.select { _1['missing'].to_i.zero? && under?(_1['path'], root) && File.file?(_1['path']) }
+  zs = zip_stems(root, live); plan = []; home = {}; grp = Hash.new { |h, k| h[k] = [] }
+  # 記録から分かる元の相対パス（旧構造のままなら nil）
+  orig = lambda do |p|
+    o = rel_of(origin(p), root) or next nil
+    o = o.split('/', 2)[1] if o.downcase.start_with?('_zip/') && o.count('/') > 1
+    legacy?(o) ? nil : o
   end
-  plog('plan', "整理の計画：#{plan.size} 件（.unitypackage #{plan.count { _1['type'] == 'pkg' }} 件）") unless only
+  live.each do |r|
+    rel = rel_of(r['path'], root); base = File.basename(rel)
+    unless legacy?(rel)
+      next if rel.include?('/')
+      to = "#{stem(base)}/#{base}"
+      plan << { 'type' => 'pkg', 'lib' => l['key'], 'id' => r['id'], 'from' => r['path'], 'to' => File.join(root, to), 'set' => stem(base) }
+      next
+    end
+    z = stem(zip_of(r)); o = orig.(r['path'])
+    b0 = o ? File.basename(o) : base; z = zs[norm(stem(b0.sub(/ \(\d+\)(?=\.unitypackage\z)/i, '')))].to_s if z.empty? && (o.nil? || !o.include?('/'))
+    to = if !z.empty? then o && o.include?('/') && o.split('/')[0].casecmp?(z) ? o : "#{safe(z)}/#{b0}"
+         elsif o && o.include?('/') then o
+         else "#{stem(b0)}/#{b0}" end
+    top = to.split('/')[0]; home[r['path'].downcase] = top; grp[rel.split('/')[1].downcase] << top
+    plan << { 'type' => 'pkg', 'lib' => l['key'], 'id' => r['id'], 'from' => r['path'], 'to' => File.join(root, to), 'set' => top }
+  end
+  reg = db.execute('SELECT path, pkg FROM files').to_h { [_1['path'].downcase, _1['pkg'].to_s] }
+  walk(root, &SCAN_SKIP).each do |rel, dir|
+    ps = rel.split('/'); fp = File.join(root, rel)
+    next if dir || ps.last.start_with?('.')
+    if ps.size == 1
+      plan << { 'type' => 'zip', 'lib' => l['key'], 'from' => fp, 'to' => File.join(root, '_zip', rel), 'set' => '_zip' } if rel =~ /\.zip\z/i
+      next
+    end
+    next unless ps[0].casecmp?('AssetsFile') || (ps[0].casecmp?('Unitypackage') && rel !~ /\.unitypackage\z/i)
+    o = orig.(fp); hs = grp[ps[1].to_s.downcase].uniq; hs = hs.first(1) if hs.map { _1.sub(/ \(\d+\)\z/, '') }.uniq.size == 1 # 「(2)」違いは同じもの
+    to = if o && (o.include?('/') || ps[1].casecmp?('_Unsorted')) then o # 元の場所へ（直下にあったものは直下へ）
+         else "#{home[reg[fp.downcase].to_s.downcase] || (hs.size == 1 ? hs[0] : ps.size > 2 ? ps[1] : '_Unsorted')}/#{ps.last}" end
+    # パッケージ側が ZIP 名のフォルダーに変わったときは、付属ファイルも同じフォルダーへ
+    plan << { 'type' => 'file', 'lib' => l['key'], 'from' => fp, 'to' => File.join(root, to), 'set' => to.include?('/') ? to.split('/')[0] : '' }
+  end
+  # 元のフォルダー名 → ZIP 名に変わったもの（例: 単体の展開フォルダー）。同じ元フォルダーの付属ファイルをまとめて合わせる
+  ren = plan.select { _1['type'] == 'pkg' }.filter_map { |m| o = orig.(m['from']); o && o.include?('/') && !o.split('/')[0].casecmp?(m['set']) ? [o.split('/')[0].downcase, m['set']] : nil }.group_by(&:first).transform_values { |v| v.map(&:last).uniq }
+  plan.each { |m| n = m['type'] == 'file' && ren[m['set'].downcase]; next unless n && n.size == 1; t = rel_of(m['to'], root).split('/', 2)[1]; m['set'] = n[0]; m['to'] = File.join(root, n[0], t) }
+  plog('plan', "整理の計画：#{plan.size} 件（.unitypackage #{plan.count { _1['type'] == 'pkg' }} 件 / セット #{plan.map { _1['set'] }.uniq.size} 個）")
   return plan if dry
-  plog('move', "整理を開始します：#{plan.size} 件")
+  done = []; errs = []; plog('move', "整理を開始します：#{plan.size} 件")
   plan.each_with_index do |m, i|
     prog('移動・整理', i + 1, plan.size, m['from'], '移動', force: i.zero? || i + 1 == plan.size)
     to = move_file(m['from'], m['to'])
     if m['type'] == 'pkg'
-      db.execute('UPDATE packages SET path=? WHERE id=?', [to, m['id']])
-      db.execute('UPDATE files SET pkg=? WHERE pkg=?', [to, m['from']])
-      plan.each { |x| x['pkg'] = to if x['pkg'] == m['from'] }
-    elsif m['type'] == 'zip' # ライブラリ直下の ZIP → _zip/（DB には登録しない）
-    else
-      st = File.stat(to)
-      # 登録済みの付属ファイル（移し直し）はパスを書き換え、無ければ新しく登録
-      db.execute('UPDATE files SET path=?, name=?, asset=?, kind=?, size=?, mtime=?, missing=0 WHERE path=?',
-                 [to, File.basename(to), m['asset'], m['kind'], st.size, st.mtime.to_i, m['from']])
-      if db.changes.zero?
-        db.execute('INSERT INTO files(path,name,asset,kind,size,mtime,pkg) VALUES(?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET asset=excluded.asset, kind=excluded.kind, missing=0',
-                   [to, File.basename(to), m['asset'], m['kind'], st.size, st.mtime.to_i, m['pkg']])
-      end
+      db.execute('UPDATE packages SET path=?, name=?, setdir=? WHERE id=?', [to, File.basename(to, '.*'), m['set'], m['id']]); db.execute('UPDATE files SET pkg=? WHERE pkg=?', [to, m['from']])
+    elsif m['type'] == 'file'
+      db.execute('DELETE FROM files WHERE path=?', [to]); db.execute('UPDATE files SET path=?, name=?, setdir=?, missing=0 WHERE path=?', [to, File.basename(to), m['set'], m['from']])
     end
-    done << m.merge('to' => to); plog('move', "移動：#{File.basename(m['from'])} → #{to.delete_prefix(root.chomp('/') + '/')}")
+    done << m.merge('to' => to); plog('move', "移動：#{File.basename(m['from'])} → #{rel_of(to, root)}")
   rescue => e
     errs << "#{File.basename(m['from'])}: #{e.message}"; plog('move', "失敗：#{File.basename(m['from'])}　#{e.message}", 'er')
   end
-  # 空になったフォルダーを削除（.unitypackage の元フォルダー・付属ファイルの元フォルダー）
-  done.flat_map { |m| d = File.dirname(m['from']); a = [d]; (a << (d = File.dirname(d))) while under?(d, root) && !under?(d, op) && !under?(d, oa); a }
-      .uniq.select { under?(_1, root) }.sort_by { -_1.size }
-      .each { |d| Dir.rmdir(d) if Dir.exist?(d) && Dir.empty?(d) rescue nil }
-  # 移し直しで空になった AssetsFile/<旧名>/（種別フォルダーごと）を削除
-  regone.each do |d|
-    walk(d).select { _2 }.map { File.join(d, _1[0]) }.sort_by { -_1.size }.each { |x| Dir.rmdir(x) if Dir.empty?(x) rescue nil }
-    Dir.rmdir(d) if Dir.exist?(d) && Dir.empty?(d) rescue nil
+  # 空になったフォルダーを消す（旧構造の Unitypackage / AssetsFile だけ）
+  %w[Unitypackage AssetsFile].map { File.join(root, _1) }.select { Dir.exist?(_1) }.each do |d|
+    [*walk(d).select { _2 }.map { File.join(d, _1[0]) }.sort_by { -_1.size }, d].each { |x| (Dir.rmdir(x) if Dir.empty?(x)) rescue nil }
   end
-  # 全体整理では、もともと空だったフォルダーも削除（管理用フォルダーの中は対象外）
-  unless only
-    walk(root, &ORG_WALK_SKIP).select { _2 }.map(&:first).reject { |f| f.split('/').last.start_with?('.') || ORG_SKIP.include?(f.split('/')[0].downcase) }
-       .sort_by { -_1.size }.each { |f| d = File.join(root, f); Dir.rmdir(d) if Dir.exist?(d) && Dir.empty?(d) rescue nil }
-  end
+  sync_sets(l, db, walk(root, &SCAN_SKIP))
   plog('move', "整理完了：#{done.size} 件#{errs.empty? ? '' : " / 失敗 #{errs.size} 件"}")
   { 'done' => done, 'errors' => errs }
-end
-
-# 整理済みの移し直し: Unitypackage/<旧名>/ にあるパッケージで、今のルールの整理先フォルダー名と違うもの → Unitypackage/<新名>/
-#   （バージョンの判定ルールを変えたときなど。例 MochiFitter67r/ と MochiFitter70r/ → MochiFitter/）
-#   旧フォルダーのパッケージがすべて同じ新フォルダーへ移る場合だけ、AssetsFile/<旧名>/ の付属ファイルも AssetsFile/<新名>/ へ（種別フォルダーはそのまま）
-def organize_refolder(l, live, op, oa, regone)
-  res = []
-  live.select { under?(_1['path'], op) }.group_by { File.dirname(_1['path']) }.each do |dir, g|
-    next unless File.dirname(dir).casecmp?(op.chomp('/')) # Unitypackage の直下のフォルダーに置かれたものだけ
-    old = File.basename(dir); mv = g.reject { old.casecmp?(_1['folder']) }
-    next if mv.empty?
-    mv.each { |r| res << { 'type' => 'pkg', 'lib' => l['key'], 'id' => r['id'], 'from' => r['path'], 'to' => File.join(op, r['folder'], File.basename(r['path'])), 'asset' => r['folder'], 'refolder' => old } }
-    nf = g.map { _1['folder'] }.uniq
-    next unless mv.size == g.size && nf.size == 1 && Dir.exist?(od = File.join(oa, old))
-    walk(od).each do |f, d|
-      next if d
-      res << { 'type' => 'file', 'lib' => l['key'], 'from' => File.join(od, f), 'to' => File.join(oa, nf[0], f), 'asset' => nf[0], 'kind' => f.split('/')[0], 'pkg' => '', 'refolder' => old }
-    end
-    regone << od
-  end
-  res
-end
-
-# 全体整理で動かさない最上位フォルダー（整理済みの置き場・ZIP 置き場・システム）
-ORG_SKIP = ['unitypackage', 'assetsfile', '_zip', '$recycle.bin', 'system volume information'].freeze
-# 全体整理の走査で潜らないフォルダー: 最上位の ORG_SKIP と、ドットで始まるフォルダー
-ORG_WALK_SKIP = ->(r, n) { n.start_with?('.') || (!r.include?('/') && ORG_SKIP.include?(n.downcase)) }
-# .unitypackage の付属ファイルにならなかった残りのファイルの移動計画
-#   <ライブラリ>/<フォルダー>/… → AssetsFile/<アセット名 または フォルダー名>/<種別>/
-#   ライブラリ直下の .zip → _zip/、それ以外の直下のファイル → AssetsFile/_Unsorted/<種別>/
-#   未登録の .unitypackage（登録解除したもの等）と DB ファイルは動かさない
-def organize_rest(l, root, live, plan)
-  planned = plan.to_h { [_1['from'].downcase, true] }
-  # 最上位フォルダーごとのアセット名。1種類だけならその名前にまとめる
-  tops = Hash.new { |h, k| h[k] = [] }
-  live.each { |r| t = r['path'][(root.chomp('/').size + 1)..].to_s.split('/'); tops[t[0].downcase] << r['folder'] if t.size > 1 }
-  rest = []
-  walk(root, &ORG_WALK_SKIP).each do |f, dir|
-    parts = f.split('/'); fp = File.join(root, f)
-    next if ORG_SKIP.include?(parts[0].downcase) || parts.any? { _1.start_with?('.') && _1 != parts.last }
-    next if dir || File.basename(f).start_with?('.upm.db') || f.downcase.end_with?('.unitypackage') || planned[fp.downcase]
-    next if parts.size == 1 && f.start_with?('.') # 直下のドットファイル（DB の -journal / -wal 等）は動かさない
-    k = kind_of(f)
-    if parts.size == 1
-      if File.extname(f).casecmp?('.zip')
-        rest << { 'type' => 'zip', 'lib' => l['key'], 'from' => fp, 'to' => File.join(root, '_zip', f), 'asset' => '_zip', 'kind' => 'Archive', 'pkg' => '' }
-        next
-      end
-      asset = '_Unsorted'
-    else
-      fs = tops[parts[0].downcase].uniq
-      asset = fs.size == 1 ? fs[0] : safe(parts[0])
-    end
-    rest << { 'type' => 'file', 'lib' => l['key'], 'from' => fp, 'to' => File.join(root, 'AssetsFile', asset, k, File.basename(f)),
-              'asset' => asset, 'kind' => k, 'pkg' => '', 'rest' => true }
-  end
-  rest
-end
-
-# 付属ファイル = AssetsFile/<アセット>/<種別>/<ファイル>。all = scan の walk 結果（ライブラリ全体）
-# 移動の追跡: 登録済みの場所に無くなったファイルと「名前・サイズ」が同じファイルが新しく見つかったら、その登録のパスを書き換える（パッケージとの紐づけを残す）
-def scan_files(l, db, all)
-  oa = File.join(l['path'], 'AssetsFile')
-  fs = all.select { |r, dir| !dir && (ps = r.split('/')).size == 4 && ps[0].casecmp?('AssetsFile') }
-  here = fs.to_h { [File.join(oa, _1[0].split('/', 2)[1]), true] }
-  rows = db.execute('SELECT id, path, name, size FROM files'); known = rows.to_h { [_1['path'], true] }
-  lost = rows.reject { here[_1['path']] }.group_by { [_1['name'].to_s.downcase, _1['size']] }; mv = 0
-  db.execute('UPDATE files SET missing=1')
-  fs.each_with_index do |(r, _, sz, mt), i|
-    f = r.split('/', 2)[1]; fp = File.join(oa, f); prog('付属ファイルの確認', i + 1, fs.size, fp, '確認')
-    a, k = f.split('/')
-    if !known[fp] && (o = lost[[File.basename(fp).downcase, sz]]&.shift)
-      db.execute('UPDATE files SET path=?, asset=?, kind=?, mtime=?, missing=0 WHERE id=?', [fp, a, k, mt, o['id']]); mv += 1; next
-    end
-    db.execute('INSERT INTO files(path,name,asset,kind,size,mtime) VALUES(?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, missing=0',
-               [fp, File.basename(fp), a, k, sz, mt])
-  end
-  plog('register', "付属ファイルの移動を検知：#{mv} 件（登録を新しい場所に更新）") if mv.positive?
 end
 
 # スキャンで潜らないフォルダー（Dir.glob('**/*.unitypackage') と同じく、ドットで始まるものも対象外）
@@ -470,10 +462,10 @@ def scan(l)
     if l['path']
       ex = (cfg['excluded'] || []).map(&:downcase) # 登録解除したファイルは再スキャンで登録し直さない
       ps = all.select { |r, dir| !dir && !r.split('/').last.start_with?('.') && r.downcase.end_with?('.unitypackage') }
-      af = all.count { |r, dir| !dir && (q = r.split('/')).size == 4 && q[0].casecmp?('AssetsFile') }
+      af = all.count { |r, dir| !dir && r.include?('/') && !r.downcase.start_with?('_zip/') } - ps.size
       ps.each { |r, *| plog('scan', "発見：パッケージファイル #{File.basename(r)}") }
       plog('scan', 'ファイル捜索終了')
-      plog('scan', "全 #{all.count { !_2 }} 件のファイルから パッケージファイル #{ps.size} 件 / アセットファイル #{af} 件を発見しました。")
+      plog('scan', "全 #{all.count { !_2 }} 件のファイルから パッケージファイル #{ps.size} 件 / その他のファイル #{af} 件を発見しました。")
       plog('scan', '操作を終了します。')
       plog('register', '解析データを登録します'); plog('register', "登録データベース名：#{l['db']}")
       # 移動の追跡: 登録済みの場所に無くなったパッケージと「ファイル名・サイズ」が同じものが新しい場所で見つかったら、
@@ -492,7 +484,7 @@ def scan(l)
         (note_version(db, fp); plog('register', "新規登録：#{File.basename(fp)}"); nn += 1) unless known[fp]
         upsert(db, fp, info)
       end
-      scan_files(l, db, all)
+      sync_sets(l, db, all)
       plog('register', "登録完了：パッケージ #{ps.size} 件（新規 #{nn} 件#{nm.zero? ? '' : " / 移動を検知 #{nm} 件"}）")
     else
       rs = db.execute('SELECT path FROM packages')
@@ -614,7 +606,24 @@ when 'scan'
 when 'list' # 全件（表示名=アセット名、fname=ファイル名、dlc_of=本体、folder=整理先フォルダー名）。q/lib 指定時は絞り込み
   q = a['q'].to_s.downcase
   out(items: all_rows.select { |r| (a['lib'].to_s.empty? || a['lib'] == r['lib']) && (q.empty? || [r['name'], r['fname'], r['tags'], r['memo']].join(' ').downcase.include?(q)) }
-                     .sort_by { [_1['name'].downcase, _1['fname'].downcase] })
+                     .sort_by { [_1['name'].downcase, _1['fname'].downcase] }
+                     .map { |r| w = (JSON.parse(r['web'].to_s) rescue {}); r.reject { |k, _| %w[sig sigm webm web].include?(k) }.merge('web' => w.slice('src', 'name', 'url', 'shop')) })
+when 'classify' # 中身の特徴を読んで判定（limit 件ずつ。0 なら残り件数だけ）
+  out(ok: true, remaining: cls_scan(a['limit'] || 5))
+when 'classify_pending' # Web で調べるもの
+  out(items: cls_pending(a['force']))
+when 'classify_web' # Web の候補を照合して判定
+  h = cls_apply(a['ids'], a['cands']); out(ok: true, hit: h && h.slice('name', 'url'))
+when 'classify_again' # 今のルールで全件を判定し直す（読み取り・検索はしない。手動のものは変えない）
+  n = 0; libs.each { |l| db = open_db(l) or next; db.execute("SELECT * FROM packages WHERE sigm != ''").each { |r| save_class(db, clean(r)); n += 1 } }; out(ok: true, n: n)
+when 'set_class' # 手動で種類・対応アバターを設定（auto=1 で自動判定に戻す）
+  db = open_db(find(a['lib'])); av = a['avatars'].to_s.split(/[,、，]/).map(&:strip).reject(&:empty?).uniq
+  if a['auto']
+    db.execute('UPDATE packages SET cman=0 WHERE id=?', [a['id']]); r = clean(db.get_first_row('SELECT * FROM packages WHERE id=?', [a['id']])); save_class(db, r)
+  else
+    db.execute('UPDATE packages SET category=?, avatars=?, rel=?, cman=1 WHERE id=?', [a['category'].to_s, av.join(', '), a['rel'].to_s, a['id']])
+  end
+  out(ok: true)
 when 'analyze' # Unitypackage 内のアセット名を読み取る（limit 件ずつ。remaining=残り）
   rem = 0; budget = a['limit'] || 10
   libs.each { |l| db = open_db(l) or next; r, n = analyze(l, db, budget); rem += r; budget -= n }
@@ -623,15 +632,15 @@ when 'organize' # dry=true で計画のみ、false で実行（接続中の全�
   rows = all_rows; res = { 'plan' => [], 'done' => [], 'errors' => [] }
   libs.each do |l|
     next unless l['path'] && (db = open_db(l))
-    r = organize(l, db, l['path'], rows.select { _1['lib'] == l['key'] }, a['dry'])
+    r = organize(l, db, l['path'].tr('\\', '/'), rows.select { _1['lib'] == l['key'] }, a['dry'])
     a['dry'] ? res['plan'].concat(r) : (res['done'].concat(r['done']); res['errors'].concat(r['errors']))
   end
   if !a['dry'] && !(res['done'].empty? && res['errors'].empty?) # 移動記録（エラーも残す）
-    File.write(File.join(DATA, "organize-#{Time.now.strftime('%Y%m%d-%H%M%S')}.json"), JSON.pretty_generate({ 'moves' => res['done'].map { _1.slice('type', 'from', 'to') }, 'errors' => res['errors'] }))
+    File.write(File.join(DATA, "organize-#{Time.now.strftime('%Y%m%d-%H%M%S')}.json"), JSON.pretty_generate({ 'format' => FORMAT, 'moves' => res['done'].map { _1.slice('type', 'set', 'from', 'to') }, 'errors' => res['errors'] }))
   end
   out(ok: true, **res.transform_keys(&:to_sym), moved: res['done'].select { _1['type'] == 'pkg' }.map { _1.slice('from', 'to') })
 when 'detail'
-  r = open_db(find(a['lib'])).get_first_row('SELECT path FROM packages WHERE id=?', [a['id']])
+  r = open_db(find(a['lib'])).get_first_row('SELECT path, setdir FROM packages WHERE id=?', [a['id']])
   names = []; err = nil
   begin
     Zlib::GzipReader.open(r['path']) do |gz|
@@ -642,11 +651,9 @@ when 'detail'
   rescue => e
     err = e.message
   end
-  fl = [] # 付属ファイル（AssetsFile/<アセット名>/ のもの + このパッケージに紐づけたもの）
-  libs.each do |l|
-    db = open_db(l) or next
-    db.execute('SELECT path,name,kind,size FROM files WHERE missing=0 AND (asset=? COLLATE NOCASE OR pkg=?) ORDER BY kind,name', [a['folder'].to_s, r['path']]).each { fl << clean(_1) }
-  end
+  fl = [] # 付属ファイル（同じセットのフォルダーにあるもの）
+  sd = r['setdir'].to_s
+  open_db(find(a['lib'])).execute('SELECT path,name,kind,size FROM files WHERE missing=0 AND ((setdir != \'\' AND setdir=? COLLATE NOCASE) OR pkg=?) ORDER BY kind,name', [sd, r['path']]).each { fl << clean(_1) }
   out(assets: names.sort.first(500), total: names.size, error: err, files: fl.uniq { _1['path'] })
 when 'purge' # 見つからないファイル(missing=1)を接続中の全ライブラリから一括削除
   n = 0
@@ -664,12 +671,34 @@ when 'move' # 1件ずつ: 選択パッケージを dest フォルダーへ移動
     r = db.get_first_row('SELECT * FROM packages WHERE id=?', [a['id']]) or raise UpmError.new('PACKAGE_NOT_REGISTERED', '登録が見つかりません')
     raise UpmError.new('FILE_NOT_FOUND', "ファイルが見つかりません: #{r['path']}") unless File.file?(r['path'])
     dest = File.expand_path(a['dest']); FileUtils.mkdir_p(dest)
+    sd = r['setdir'].to_s
+    if l['path'] && !sd.empty? && !legacy?(sd) # セット（パッケージと付属ファイルのフォルダー）ごと移動
+      src = File.join(l['path'], sd); raise UpmError.new('SAME_DESTINATION', '移動先が同じ場所です') if File.expand_path(File.dirname(src)).casecmp?(dest)
+      raise UpmError.new('SAME_DESTINATION', '移動先が、移動するフォルダーの中です') if under?(dest + '/', src) || dest.casecmp?(File.expand_path(src))
+      to = uniq_path(File.join(dest, File.basename(sd))); prog('移動', nil, nil, src, '移動', force: true)
+      rs = db.execute('SELECT * FROM packages').select { under?(_1['path'], src) }.map { clean(_1) }
+      FileUtils.mv(src, to); plog('move', "移動：#{File.basename(sd)}（パッケージ #{rs.size} 件と付属ファイル） → #{dest}")
+      mv = rs.map do |x|
+        t = File.join(to, x['path'][(src.chomp('/').size + 1)..]); db.execute('DELETE FROM packages WHERE id=?', [x['id']]); register(t, x['tags'], x['memo']); nl = lib_for(t)
+        keep = { **x.slice(*CLS_COLS.keys, 'asset', 'aroot', 'version', 'meta', 'hidden'), 'zip' => x['zip'], 'setdir' => (nl['path'] && rel_of(to, nl['path'].tr('\\', '/'))).to_s }
+        open_db(nl).execute("UPDATE packages SET #{keep.keys.map { "#{_1}=?" }.join(', ')} WHERE path=?", [*keep.values, t]); { 'from' => x['path'], 'to' => t }
+      end
+      db.execute('SELECT id, path FROM files').select { under?(_1['path'], src) }.each { db.execute('DELETE FROM files WHERE id=?', [_1['id']]) }
+      nl = lib_for(File.join(to, 'x'))
+      sync_sets(nl, open_db(nl), walk(to, &SCAN_SKIP).map { |q, *x| ["#{rel_of(to, nl['path'].tr('\\', '/'))}/#{q}", *x] }, full: false) if nl['path']
+      out(ok: true, to: to, moved: mv); next_done = true
+    end
+    unless next_done
     to = File.join(dest, File.basename(r['path']))
     raise UpmError.new('SAME_DESTINATION', '移動先が同じ場所です') if File.expand_path(r['path']).casecmp?(to)
     to = uniq_path(to); prog('移動', nil, nil, r['path'], '移動', force: true); FileUtils.mv(r['path'], to)
     plog('move', "移動：#{File.basename(r['path'])} → #{dest}")
     db.execute('DELETE FROM packages WHERE id=?', [a['id']])
-    register(to, r['tags'], r['memo']); out(ok: true, to: to, from: r['path'])
+    register(to, r['tags'], r['memo'])
+    # 分類も引き継ぐ（登録し直しで消えないように）
+    open_db(lib_for(to)).execute("UPDATE packages SET #{CLS_COLS.keys.map { "#{_1}=?" }.join(', ')} WHERE path=?", [*CLS_COLS.keys.map { r[_1] }, to])
+    out(ok: true, to: to, from: r['path'])
+    end
   rescue => e
     fail_out(e, 'MOVE_FAILED')
   end
@@ -719,15 +748,17 @@ when 'unzip' # 1件ずつ: <dest>/<zip名>/ へ展開 → 中の .zip も1段展
         plog('unzip', "元の ZIP を移動できません：#{zip}　#{e.message}", 'er')
       end
     end
-    moved = []
-    unless pk.empty? # 自動整理: アセット名を読み取り Unitypackage/<アセット名>/ と AssetsFile/<アセット名>/<種別>/ へ
-      l = lib_for(pk[0]); db = open_db(l); root = l['path'] || File.expand_path(a['dest'])
+    # 展開したフォルダー（ZIP と同じ名前）をそのままセットとして登録。パッケージも付属ファイルも動かさない
+    unless pk.empty?
+      l = lib_for(pk[0]); db = open_db(l)
+      pk.each { |f| db.execute('UPDATE packages SET setdir=?, zip=? WHERE path=?', [(l['path'] && rel_of(dir, l['path'].tr('\\', '/'))).to_s, File.basename(zip), f]) }
       analyze(l, db, pk.size, pk)
-      r = organize(l, db, root, all_rows.select { _1['lib'] == l['key'] }, false, pk)
-      moved = r['done'].select { _1['type'] == 'pkg' }.map { _1.slice('from', 'to') }; inner_err.concat(r['errors'])
+      if l['path'] && (rd = rel_of(dir, l['path'].tr('\\', '/')))
+        sync_sets(l, db, walk(dir, &SCAN_SKIP).map { |r, *x| ["#{rd}/#{r}", *x] }, full: false)
+      end
     end
     c = cfg; c['unzipped'] = (c['unzipped'] || []) | [zkey]; save_cfg(c)
-    out(ok: true, dir: dir, found: pk.size, warn: inner_err, moved: moved)
+    out(ok: true, dir: dir, found: pk.size, warn: inner_err, moved: [])
   rescue StopIteration
     plog('unzip', "解凍済みのためスキップ：#{File.basename(zip)}"); out(ok: true, skipped: true, dir: dir, found: 0)
   rescue => e
@@ -772,10 +803,9 @@ when 'graph' # File Graph（Information）用: ライブラリごとに、パッ
       c[k][0] += 1; c[k][1] += size.to_i
     end
     free, total = disk_space(l['path'])
-    dir = ->(d) { x = File.join(l['path'], d); Dir.exist?(x) ? x : l['path'] }
     g.merge(offline: false, free: free, total: total,
-            parts: [{ k: 'pkg', n: c[:pkg][0], b: c[:pkg][1], dir: dir.('Unitypackage') },
-                    { k: 'asset', n: c[:asset][0], b: c[:asset][1], dir: dir.('AssetsFile') },
+            parts: [{ k: 'pkg', n: c[:pkg][0], b: c[:pkg][1], dir: l['path'] },
+                    { k: 'asset', n: c[:asset][0], b: c[:asset][1], dir: l['path'] },
                     { k: 'other', n: c[:other][0], b: c[:other][1], dir: l['path'] }])
   end
   out(items: items)
@@ -784,8 +814,15 @@ else
 end
 
 # Unity 側(UPMBridge)用。name=表示名（Unitypackageから読み取ったアセット名。無ければファイル名）、fname=ファイル名
-if %w[add_lib rm_lib add_file rm_file scan update purge move unzip analyze organize unregister].include?(cmd) && !(cmd == 'organize' && a['dry'])
-  all = all_rows.sort_by { [_1['name'].downcase, _1['fname'].downcase] }
-                .map { _1.slice('lib', 'id', 'name', 'fname', 'version', 'parent_name', 'path', 'size', 'mtime', 'missing', 'tags', 'memo').transform_values { |v| v.nil? ? '' : v } }
-  File.write(File.join(DATA, 'index.json'), JSON.generate(items: all))
+if %w[add_lib rm_lib add_file rm_file scan update purge move unzip analyze organize unregister classify classify_web classify_again set_class].include?(cmd) && !(cmd == 'organize' && a['dry'])
+  rows = all_rows.sort_by { [_1['name'].downcase, _1['fname'].downcase] }; roots = libs.to_h { [_1['key'], _1['path'].to_s.tr('\\', '/').chomp('/')] }
+  sp = ->(lib, sd) { sd.to_s.empty? ? '' : "#{roots[lib]}/#{sd}" }
+  all = rows.map { |r| r.slice('lib', 'id', 'name', 'fname', 'version', 'parent_name', 'path', 'size', 'mtime', 'missing', 'tags', 'memo', 'category', 'avatars', 'rel', 'atags', 'set', 'zip').merge('setpath' => sp.(r['lib'], r['setdir'])).transform_values { |v| v.nil? ? '' : v } }
+  # セット: パッケージと付属ファイルをまとめたもの（path = フォルダー、packages = パッケージのパス、files = 付属ファイル）
+  fl = libs.flat_map { |l| (db = open_db(l)) ? db.execute("SELECT path,name,kind,size,setdir FROM files WHERE missing=0 AND setdir != ''").map { clean(_1).merge('lib' => l['key']) } : [] }.group_by { [_1['lib'], _1['setdir'].downcase] }
+  sets = rows.reject { _1['setdir'].to_s.empty? || _1['missing'].to_i == 1 }.group_by { [_1['lib'], _1['setdir'].downcase] }.map do |k, g|
+    { 'lib' => k[0], 'name' => g[0]['set'], 'path' => sp.(k[0], g[0]['setdir']), 'zip' => g.map { _1['zip'] }.find { !_1.to_s.empty? }.to_s, 'packages' => g.map { _1['path'] },
+      'files' => (fl[k] || []).first(500).map { _1.slice('path', 'name', 'kind', 'size') } }
+  end
+  File.write(File.join(DATA, 'index.json'), JSON.generate(format: FORMAT, items: all, sets: sets))
 end

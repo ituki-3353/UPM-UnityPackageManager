@@ -34,7 +34,7 @@ cp(File.join(ROOT, 'LICENSE'), File.join(STAGE, 'LICENSE.txt'))
 
 # ---- アプリ（resources\app）: 現在のソースから ----
 APP = File.join(STAGE, 'resources', 'app')
-%w[main.js preload.js upm.rb README.txt].each { |f| cp(File.join(SRC, f), File.join(APP, f)) }
+%w[main.js web.js preload.js upm.rb classify.rb README.txt].each { |f| cp(File.join(SRC, f), File.join(APP, f)) if File.exist?(File.join(SRC, f)) || !%w[web.js classify.rb].include?(f) } # web.js / classify.rb は 0.2.3 から
 %w[public unity].each { |d| cp(File.join(SRC, d), File.join(APP, d)) }
 pkg = JSON.parse(File.read(File.join(SRC, 'package.json'))).reject { |k, _| %w[devDependencies scripts].include?(k) }.merge('version' => VER)
 File.write(File.join(APP, 'package.json'), JSON.pretty_generate(pkg))
@@ -81,7 +81,7 @@ abort "同梱した Ruby で読み込めません:\n#{o}" unless st.success?
 abort "同梱していない Ruby の gem を参照しています: #{o}" unless o.include?(File.join(RDST, 'lib').tr('\\', '/')) || o.downcase.include?(RDST.downcase.tr('\\', '/'))
 puts "  #{o}"
 Dir.mktmpdir do |data| # 空のデータでコマンドを実行（初めて使う PC と同じ状態）
-  %w[libs list stats graph].each do |c|
+  [*%w[libs list stats graph], *(File.exist?(File.join(APP, 'classify.rb')) ? ['classify_pending'] : [])].each do |c|
     o, st = Open3.capture2e(env.merge('UPM_DATA' => data), rx, File.join(APP, 'upm.rb'), c, stdin_data: '{}', unsetenv_others: true)
     abort "upm.rb #{c} が失敗しました:\n#{o}" unless st.success?
     puts "  upm.rb #{c}: #{o.lines.grep(/\A\{/).last.to_s.strip[0, 80]}"

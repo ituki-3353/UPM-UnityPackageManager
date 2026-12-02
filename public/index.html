@@ -51,6 +51,11 @@ select option{background:var(--bg);color:var(--fg)}
 input.ck{appearance:none;width:14px;height:14px;border:3px solid var(--ln);background:var(--bg);margin:0;cursor:pointer;vertical-align:middle;display:block}
 input.ck:checked{background:var(--ln);box-shadow:inset 0 0 0 2px var(--bg)}
 .bd{font-size:.7em;border:1px solid currentColor;padding:0 4px;margin-left:8px;vertical-align:2px;color:var(--dim);font-style:normal}.bd.dlc{color:#6cf}.bd.dup{color:#fc6}
+.bd.cat{color:#8fd19a}.bd.av{color:#d9b3ff}
+/* ---- 絞り込み ---- */
+.fs{font-size:.8em;margin:6px 4px 0;display:flex;flex-wrap:wrap;gap:6px;flex-shrink:0}.fs:empty{display:none}
+.ch{border:1px solid #777!important;padding:1px 9px!important;font-size:.85em;margin:0 6px 6px 0}.ch:hover{background:var(--hov)}.ch small{color:var(--dim);margin-left:5px}
+.ch.in{background:var(--sel);border-color:var(--grn)!important}.ch.ex{border-color:var(--red)!important;color:#ff8a8a;text-decoration:line-through}.ch.ex::before{content:'除外 ';text-decoration:none;display:inline-block}
 .fav{color:#ffd24a;margin-right:6px}
 .empty{padding:12px 8px;color:var(--dim)}
 .pp{font-size:.75em;color:var(--dim);margin-left:12px}
@@ -180,7 +185,7 @@ body.fw>dialog.fill>.wb{flex:1;min-height:0;max-height:none!important}
   <div class=menu>
    <div class=m><button>[ File ]</button><div class=dd>
     <button onclick=addLib()>フォルダー / ドライブを追加…</button><button onclick=addFile()>ファイルを追加…</button><button onclick=rescan()>再スキャン</button><hr>
-    <button onclick="unzipFlow('file')">ZIPを一括解凍・登録（ファイル選択）…</button><button onclick="unzipFlow('folder')">ZIPを一括解凍・登録（フォルダー内すべて）…</button><button onclick=organizeFlow()>整理を実行（Unitypackage / AssetsFile へ）…</button><hr>
+    <button onclick="unzipFlow('file')">ZIPを一括解凍・登録（ファイル選択）…</button><button onclick="unzipFlow('folder')">ZIPを一括解凍・登録（フォルダー内すべて）…</button><button onclick=organizeFlow()>整理を実行（ZIP名のフォルダーへ）…</button><button onclick=classifyFlow()>種類・対応アバターを調べる（未調査のもの）</button><button onclick=classifyFlow(1)>種類・対応アバターをすべて調べ直す…</button><hr>
     <button onclick=selAll(1)>すべて選択</button><button onclick=selAll(0)>選択解除</button><button onclick=moveSel()>選択をフォルダーへ移動…</button><button onclick=toList()>選択をUnity用リストに追加…</button><button onclick=copyPaths()>選択のパスをコピー</button><hr>
     <button onclick=purge()>見つからないファイルを一覧から一括削除…</button></div></div>
    <div class=m><button>[ View ]</button><div class=dd>
@@ -201,7 +206,8 @@ body.fw>dialog.fill>.wb{flex:1;min-height:0;max-height:none!important}
 <!-- Assets -->
 <div class="page on" id=pg-a><div class=col>
  <h2>Manage Assets<small id=cnt></small></h2>
- <div class=tools><input id=q placeholder="検索（名前・タグ・メモ）" style="flex:1" oninput="clearTimeout(window.T);T=setTimeout(load,200)"><select id=lib onchange=load() style="width:240px"></select></div>
+ <div class=tools><input id=q placeholder="検索（例: メイド 種類:衣装 アバター:ショコラ -タグ:R18）" title="空白で区切るとすべて含むもの。先頭に - を付けると除外。種類: / アバター: / タグ: も使えます" style="flex:1" oninput="clearTimeout(window.T);T=setTimeout(load,200)"><a class=bk onclick=openFlt()>絞り込み</a><select id=lib onchange=load() style="width:200px"></select></div>
+ <div class=fs id=fs></div>
  <div class=lst><div class=sc id=asc><div class="row hd"><div></div><div>アセット名</div><div>日付</div><div>バージョン</div></div><div id=rows></div></div><div class=sb id=abar><i></i></div></div>
 </div></div>
 
@@ -258,6 +264,13 @@ body.fw>dialog.fill>.wb{flex:1;min-height:0;max-height:none!important}
 <dialog class=win id=mdlg><div class=tb><span>Information / Memo</span><button class=x onclick="mdlg.close()"></button></div><div class=wb>
  <label class=t>タグ（カンマ区切り）</label><input id=mtags><label class=t>メモ</label><textarea id=mmemo rows=6></textarea>
  <div class=btns><button onclick=memoOk()>保存</button><button onclick="mdlg.close()">キャンセル</button></div></div></dialog>
+<!-- 絞り込み（非モーダル・サイズ変更可） -->
+<dialog class=win id=fltw><div class=tb><span>Filter</span><button class=x title="閉じる" onclick="fltw.close()"></button></div><div class=wb id=fltb style="overflow:auto"></div></dialog>
+<!-- 種類・対応アバターの手動設定 -->
+<dialog class=win id=cdlg><div class=tb><span>Information / Category</span><button class=x onclick="cdlg.close()"></button></div><div class=wb>
+ <label class=t>種類</label><select id=ccat></select><label class=t>対応アバター（カンマ区切り）</label><input id=cav list=cavs autocomplete=off><datalist id=cavs></datalist>
+ <label class=t>アバターとの関係</label><select id=crel><option value="">なし</option><option>本体</option><option>専用</option><option>対応</option></select>
+ <div class=btns><button onclick=cdlgOk(1)>自動判定に戻す</button><button onclick=cdlgOk()>保存</button><button onclick="cdlg.close()">キャンセル</button></div></div></dialog>
 <!-- 格納先 / 移動先 -->
 <dialog class=win id=dlg><div class=tb><span id=dt></span><button class=x onclick="dlgDone(null)"></button></div><div class=wb>
  <label class=t>格納先 / 移動先フォルダー</label><select id=dsel></select><a class=bk onclick=dlgPick()>フォルダーを選択して登録…</a>
@@ -352,6 +365,7 @@ const $=s=>document.querySelector(s)||[...FWS.values()].map(w=>w.el.matches(s)?w
 const iw=new FW('iw',{w:668,h:560,place:(w,h,s)=>({x:s.x+s.w-w-150,y:s.y+s.h-h-30})});
 const sw=new FW('sw',{w:560,h:540,fill:1,place:()=>iw.open?{x:iw.win.screenX+iw.o.w-300,y:Math.max(0,iw.win.screenY-120)}:null});
 const mdlg=new FW('mdlg',{w:520,parent:()=>iw.open?'iw':null}),dlg=new FW('dlg',{w:580}),ldlg=new FW('ldlg',{w:520});
+const fltw=new FW('fltw',{w:620,h:640,fill:1,place:(w,h,s)=>({x:s.x+s.w-w-40,y:s.y+90})}),cdlg=new FW('cdlg',{w:520,parent:()=>iw.open?'iw':null});
 const stw=new FW('stw',{w:720,h:520,fill:1}),xw=new FW('xw',{w:834});
 // ERROR は一番手前のモーダルウィンドウ（Executing など）の上に出す
 const ew=new FW('ew',{w:600,parent:()=>[...FWS.values()].filter(w=>w!==ew&&w.open&&w.modal).pop()?.id});
@@ -415,7 +429,7 @@ for(const k of['alert','confirm','prompt'])window[k]=m=>{errBox({title:`標準�
 // jFinish で完了画面（登録内容・結果・OK）を出して OK を待つ。jEnd は完了画面を出さずに閉じる
 const STEPS={search:['ZIP の検索','ZIP ファイルを検索中','検索'],unzip:['Zipファイル解凍処理','ZIP ファイルを解凍中','解凍'],scan:['ファイルスキャン','ファイル情報をスキャン中','スキャン'],
  register:['パッケージ情報登録','パッケージ情報を登録中','登録'],analyze:['パッケージ解析中','パッケージを解析中','解析'],plan:['整理の計画','整理の計画を作成中','計画'],
- move:['移動・整理','ファイルを移動・整理中','移動・整理'],done:['完了','完了','完了']};
+ move:['移動・整理','ファイルを移動・整理中','移動・整理'],classify:['分類（構造・Web検索）','種類・対応アバターを調べています','分類'],done:['完了','完了','完了']};
 let J=null;
 const dur=ms=>{const s=Math.floor(ms/1000);return s<60?`${s}s`:`${Math.floor(s/60)}m ${s%60}s`};
 function job(o){if(J?.on)jEnd(J);
@@ -486,17 +500,17 @@ function tabTo(t){tab=t;for(const x of['a','i','j','g','e'])$('#pg-'+x).classLis
 async function load(){try{const v=$('#lib').value,[L,D,A]=await Promise.all([api('libs'),api('dests'),api('list')]);libs=L.items;
  $('#lib').innerHTML='<option value="">すべてのライブラリ</option>'+libs.map(l=>`<option value="${l.key}">${esc(l.name)} (${l.count})${l.offline?' ※未接続':''}</option>`).join('');$('#lib').value=v;
  dests=D.items;
- allItems=A.items;const q=$('#q').value.toLowerCase();
- items=allItems.filter(i=>(!v||i.lib==v)&&(!q||[i.name,i.fname,i.tags,i.memo].join(' ').toLowerCase().includes(q)));calcDups();
+ allItems=A.items;const q=parseQ($('#q').value);
+ items=allItems.filter(i=>(!v||i.lib==v)&&matchQ(i,q));calcDups();
  if(cur){cur=allItems.find(i=>key(i)==key(cur))||null;if(!cur&&iw.open)iw.close()}
  render();if(tab=='i')loadInfo();if(tab=='g')loadGraph();if(stw.open)renderSet()}catch(e){say('エラー: '+emsg(e))}}
-function render(){const v=vis=items.filter(i=>(miss||!i.missing)&&(showHid||!i.hidden)&&(!favOnly||isFav(i))&&(!dupOnly||dupOf(i).length>1)&&(dupAll||i.missing||rep.has(i)));
+function render(){const v=vis=items.filter(i=>(miss||!i.missing)&&(showHid||!i.hidden)&&(!favOnly||isFav(i))&&(!dupOnly||dupOf(i).length>1)&&(dupAll||i.missing||rep.has(i))&&matchF(i));drawFS();if(fltw.open)renderFlt();
  const nd=[...dups.values()].filter(g=>g.length>1).length;
  $('#cnt').textContent=`${v.length} 件`+(nd?` / 重複 ${nd} 組${dupAll?'（すべて表示）':''}`:'')+(sel.size?` / 選択 ${sel.size}`:'')+(favOnly?' / お気に入りのみ':'')+(dupOnly?' / 重複のみ':'');
  $('#rows').innerHTML=v.map(rowHtml).join('')||'<div class=empty>パッケージがありません（[ File ] &gt; フォルダー / ドライブを追加）</div>';
  for(const[id,on]of[['t-miss',miss],['t-fav',favOnly],['t-dup',dupOnly],['t-dupall',dupAll],['t-hid',showHid]])$('#'+id).classList.toggle('on',on)}
 const rowHtml=i=>{const k=key(i),n=dupOf(i).length;
- return `<div class="row${cur&&key(cur)==k?' cur':''}${i.missing?' miss':''}${i.hidden?' hid':''}" data-k="${k}" onclick="show('${i.lib}',${i.id})" title="${esc(i.fname)}.unitypackage&#10;${esc(i.path)}"><div><input type=checkbox class=ck ${sel.has(k)?'checked':''} onclick="event.stopPropagation();tg('${k}')"></div><div>${isFav(i)?'<span class=fav>★</span>':''}${esc(i.name)}${i.dlc_of?`<span class="bd dlc" title="本体: ${esc(i.parent_name)}">DLC</span>`:''}${n>1?`<span class="bd dup" title="同じ名前・サイズのファイルが ${n} 個あります">重複×${n}</span>`:''}${i.missing?'<span class=bd>見つかりません</span>':''}${i.hidden?'<span class=bd>削除済み</span>':''}</div><div>${fday(tnew(i))}</div><div>${esc(vOf(i)||'-')}</div></div>`};
+ return `<div class="row${cur&&key(cur)==k?' cur':''}${i.missing?' miss':''}${i.hidden?' hid':''}" data-k="${k}" onclick="show('${i.lib}',${i.id})" title="${esc(i.fname)}.unitypackage&#10;${esc(i.path)}"><div><input type=checkbox class=ck ${sel.has(k)?'checked':''} onclick="event.stopPropagation();tg('${k}')"></div><div>${isFav(i)?'<span class=fav>★</span>':''}${esc(i.name)}${i.category?`<span class="bd cat">${esc(i.category)}</span>`:''}${i.avatars?`<span class="bd av" title="${esc(i.avatars)}">${esc(avLabel(i))}</span>`:''}${i.dlc_of?`<span class="bd dlc" title="本体: ${esc(i.parent_name)}">DLC</span>`:''}${n>1?`<span class="bd dup" title="同じ名前・サイズのファイルが ${n} 個あります">重複×${n}</span>`:''}${i.missing?'<span class=bd>見つかりません</span>':''}${i.hidden?'<span class=bd>削除済み</span>':''}</div><div>${fday(tnew(i))}</div><div>${esc(vOf(i)||'-')}</div></div>`};
 const tg=k=>{sel.has(k)?sel.delete(k):sel.add(k);render()};
 const selAll=on=>{sel=new Set(on?vis.map(key):[]);render()};
 const selItems=()=>items.filter(i=>sel.has(key(i)));
@@ -517,11 +531,12 @@ function info(c,d){det=d;attFiles=d?.files||[];const ld=!d;d=d||{assets:[],total
  $('#ib').innerHTML=`<div class=ig><div class=inf>
  <h3>${esc(c.name)}</h3><div class=s style="margin-bottom:1.8em">${esc(c.fname)}.unitypackage</div>
  <div class=s>
-  <p>データベース<br>${esc(c.libname)} / ${esc(L?.path||'個別に追加したファイル')}</p>
-  <p>サイズ：${fmt(c.size)}<br>ソース：${esc(src||'-')}<br>更新：${fdate(c.mtime)}　作成：${fdate(c.ctime)}</p>
+  <p>データベース<br>${esc(c.libname)} / ${esc(L?.path||'個別に追加したファイル')}</p>${c.setdir?`<p>セット（フォルダー）<br>${esc(c.setdir)}${setOf(c).length>1?`<a class=lk onclick=showSet()>[ 同じセットのパッケージ ${setOf(c).length} 件… ]</a>`:''}</p>`:''}
+  <p>サイズ：${fmt(c.size)}<br>ソース：${esc(c.zip||src||'-')}<br>更新：${fdate(c.mtime)}　作成：${fdate(c.ctime)}</p>
   <p>バージョン：${esc(vOf(c)||'-')}${vOf(c)?'<a class=lk onclick=showVers()>[ 他のバージョン… ]</a>':''}<br>ファイル数：${ld?'<span style="color:var(--dim)">読み込み中…</span>':d.total+'ファイル'}${d.total?'<a class=lk onclick=showFiles()>[ ファイル一覧… ]</a>':''}
   ${par?`<br>本体：<a class=lk2 style="text-decoration:underline" onclick="show('${par.lib}',${par.id})">${esc(par.name)}</a>`:''}${dl.length?`<br>DLC：${dl.length}件<a class=lk onclick=showDlc()>[ DLC一覧… ]</a>`:''}</p>
   ${fl.length?`<p>付属ファイル<br>${fl.slice(0,3).map((f,n)=>`<a class=lk2 ondblclick=openAtt(${n}) title="${esc(f.path)}（ダブルクリックで開く）">・${esc(f.name)}</a>`).join('<br>')}${fl.length>3?`<br>その他${fl.length-3}件…`:''}<a class=lk onclick=showAtt()>[ ファイルを見る ]</a></p>`:''}
+  <p>種類：${esc(c.category||'未分類')}${c.cman?'（手動）':''}<a class=lk onclick=clsDlg()>[ 変更… ]</a>${c.avatars?`<br>対応アバター：${esc(c.avatars)}${c.rel?`（${esc(c.rel)}）`:''}`:''}${c.web?.url?`<br>商品ページ：<a class=lk2 style="text-decoration:underline" onclick=openWeb()>${esc(c.web.name)}</a>`:''}${c.atags?`<br>自動タグ：${esc(c.atags)}`:''}</p>
   ${c.tags?`<p>タグ：${esc(c.tags)}</p>`:''}${c.memo?`<p>メモ<br>${esc(c.memo).replace(/\n/g,'<br>')}</p>`:''}
   ${oth.length?`<p>同じパッケージの他の場所 (${oth.length})<br>${oth.map(x=>`<a class=lk2 style="text-decoration:underline" onclick="show('${x.lib}',${x.id})">${esc(x.path)}</a>`).join('<br>')}</p>`:''}
   ${c.missing?'<p style="color:var(--red)">ファイルが見つかりません</p>':''}${d.error?`<p style="color:#fc6">${esc(d.error)}</p>`:''}
@@ -569,6 +584,8 @@ const vcmp=(a,b)=>{const p=v=>String(v).split('.').map(s=>parseInt(s,10)||0),x=p
 function showVers(){const me=verOf(cur.fname),ar=(cur.aroot||'').toLowerCase();
  const all=allItems.filter(i=>vOf(i)&&((me&&verOf(i.fname)?.key===me.key)||(ar&&!i.dlc_of&&!cur.dlc_of&&(i.aroot||'').toLowerCase()===ar))).sort((a,b)=>vcmp(vOf(b),vOf(a))||tnew(b)-tnew(a));
  pkgDlg(`Information / Versions　${cur.name}（${new Set(all.map(vOf)).size} バージョン / ${all.length} ファイル）`,all)}
+const setOf=c=>c.setdir?allItems.filter(x=>x.lib==c.lib&&!x.missing&&(x.setdir||'').toLowerCase()==c.setdir.toLowerCase()):[];
+function showSet(){pkgDlg(`Information / Set　${cur.set}`,setOf(cur))}
 function showDlc(){const dl=dlcOf(cur).sort((a,b)=>a.name.localeCompare(b.name)||vcmp(vOf(b),vOf(a)));pkgDlg(`Information / DLC　${cur.name}（${dl.length}）`,dl)}
 function pkgDlg(title,rows){swOpen(title,'<div class="vr hd"><div>アセット名</div><div>バージョン</div><div>ファイル名</div><div>サイズ</div><div>更新/作成</div></div>'+rows.map(i=>`<div class="vr${key(i)==key(cur)?' cur':''}" title="${esc(i.path)}" onclick="sw.close();show('${i.lib}',${i.id})"><div>${esc(i.name)}</div><div>${vOf(i)?'v'+esc(vOf(i)):''}</div><div>${esc(i.fname)}${i.missing?' <span style="color:var(--red)">見つかりません</span>':''}</div><div>${fmt(i.size)}</div><div>${fdate(tnew(i))}</div></div>`).join(''),'',940)}
 
@@ -596,23 +613,74 @@ function analyzeAll(){return analyzing||(analyzing=(async()=>{let n=0,own=null;t
   for(;;){if(J?.on&&!J.fin&&(J===own||J.cmds.includes('analyze'))){jStep('analyze');jCount(Math.min(n,tot),tot,Math.min(8,Math.max(tot-n,0)),true)}
    const r=await api('analyze',{limit:8});n+=8;if(!r.remaining)break;if(n%40==0)load()}}catch(e){say('解析エラー: '+emsg(e))}
  finally{analyzing=null;if(own)jEnd(own)}if(n)load()})())}
-// 整理: <ライブラリ>/Unitypackage/<アセット名>/ と <ライブラリ>/AssetsFile/<アセット名>/<種別>/ へ移動
-// 計画の前に必ずスキャンして、DB を実際のファイルの位置に合わせる（移動の追跡で、外で動かされたファイルも登録を引き継ぐ）
+// 整理: パッケージと付属ファイルを <ライブラリ>/<ZIP名>/ にまとめる。0.2 までの Unitypackage / AssetsFile は元の配置へ戻す
+// 計画の前に必ずスキャンして、DB を実際のファイルの位置に合わせる
 async function organizeFlow(){let j=job({title:'整理の準備中',steps:['scan','register','analyze','plan'],cmds:['scan','analyze','organize']}),p;
  try{jStep('scan');await api('scan');await load();await analyzeAll();jStep('plan');jCount(null);p=(await api('organize',{dry:true})).plan}catch(e){jEnd(j);return errBox({title:'整理の準備に失敗しました',code:codeOf(e),msg:emsg(e)})}
  jEnd(j);
- if(!p.length)return say('整理が必要なファイルはありません');
- // refolder: 整理済みだが、今のルールではフォルダー名が違うもの（移し直し）
- const pk=p.filter(m=>m.type=='pkg'&&!m.refolder),fl=p.filter(m=>m.type=='file'&&!m.rest&&!m.refolder),rs=p.filter(m=>m.rest),zp=p.filter(m=>m.type=='zip'),as=new Set(p.filter(m=>m.type!='zip').map(m=>m.asset));
- const rp=p.filter(m=>m.type=='pkg'&&m.refolder),rf=p.filter(m=>m.type=='file'&&m.refolder);
- const sh=[...rp.slice(0,10).map(m=>`${m.from.split('/').pop()}  :  Unitypackage/${m.refolder}/  →  Unitypackage/${m.asset}/`),...pk.slice(0,15).map(m=>`${m.from.split('/').pop()}  →  Unitypackage/${m.asset}/`)].join('\n');
- const rd=[...new Set(rs.map(m=>m.asset))];
- if(!await ask(`ライブラリ全体を次のとおり整理（移動）します。\n\n.unitypackage ${pk.length} 件 → Unitypackage/<アセット名>/\n付属ファイル ${fl.length} 件 → AssetsFile/<アセット名>/<種別>/\nその他のファイル ${rs.length} 件 → AssetsFile/<フォルダー名>/<種別>/${rd.length?`（${rd.slice(0,8).join(', ')}${rd.length>8?' ほか':''}）`:''}\nライブラリ直下の ZIP ${zp.length} 件 → _zip/\n整理済みでフォルダー名が変わるもの: .unitypackage ${rp.length} 件 / 付属ファイル ${rf.length} 件（移し直し）\nアセット ${as.size} 種類\n\n${sh}${pk.length>15?`\n…ほか ${pk.length-15} 件`:''}\n\n空のフォルダーは削除します。移動記録は data/organize-日時.json に保存します。実行しますか？`,{ok:'整理を実行'}))return;
- const b=await snap();j=job({title:'ファイルを整理中',doneTitle:'整理完了',steps:['move','done'],cmds:['organize']});jStep('move');
+ if(!p.length){say('移動が必要なファイルはありません。種類と対応アバターを調べます');return classifyFlow()}
+ const pk=p.filter(m=>m.type=='pkg'),fl=p.filter(m=>m.type=='file'),zp=p.filter(m=>m.type=='zip'),st=new Set(p.filter(m=>m.type!='zip'&&m.set).map(m=>m.lib+m.set)),root=k=>(libs.find(l=>l.key==k)?.path||'').replace(/[\\/]+$/,'').length+1;
+ const sh=pk.slice(0,25).map(m=>`${m.from.slice(root(m.lib))}\n    →  ${m.to.slice(root(m.lib))}`).join('\n');
+ if(!await ask(`パッケージと付属ファイルを、ZIP名のフォルダーにまとめます（移動）。\n\n.unitypackage ${pk.length} 件 / 付属ファイル ${fl.length} 件 → ${st.size} 個のフォルダー\nライブラリ直下の ZIP ${zp.length} 件 → _zip/\n\n以前の Unitypackage / AssetsFile にあるものは、移動の記録をたどって元の場所へ戻します。記録が無いものは ZIP名（無ければパッケージ名）のフォルダーに入れます。\n\n${sh}${pk.length>25?`\n…ほか ${pk.length-25} 件`:''}\n\n移動のあと、種類と対応アバターを調べます${useWeb()?'（BOOTH・GitHub で名前を検索）':'（Web検索は使わない設定）'}。\n移動記録は data/organize-日時.json に保存します。実行しますか？`,{ok:'整理を実行'}))return;
+ const b=await snap();j=job({title:'ファイルを整理中',doneTitle:'整理完了',steps:['move','classify','done'],cmds:['organize','classify','classify_web']});jStep('move');
  let r;try{r=await api('organize',{dry:false});await load()}catch(e){jEnd(j);return errBox({title:'整理に失敗しました',code:'ORGANIZE_FAILED',msg:emsg(e)})}
- const c=t=>r.done.filter(m=>m.type==t).length;
+ const cl=await classifyAll(),c=t=>r.done.filter(m=>m.type==t).length;
  await jFinish(j,b,{summary:`${r.done.length} 件 のファイルを 整理しました。`,errors:r.errors,head:'整理内容',
-  items:[`.unitypackage：${c('pkg')} 件 → Unitypackage/<アセット名>/`,`付属・その他のファイル：${c('file')} 件 → AssetsFile/<アセット名>/<種別>/`,`ZIP：${c('zip')} 件 → _zip/`]})}
+  items:[`.unitypackage：${c('pkg')} 件`,`付属ファイル：${c('file')} 件`,`ZIP：${c('zip')} 件 → _zip/`,`分類：Web検索 ${cl.tot} 件中 ${cl.hit} 件が一致${cl.fail?`（検索できなかったもの ${cl.fail} 件）`:''}`]})}
+// ---- 自動分類: 中身（ファイル構造）を読む → BOOTH / GitHub で検索 → 種類・対応アバターを判定 ----
+let clsing=null;
+const useWeb=()=>lsGet('upm.web')!=='0';
+function classifyAll(force){return clsing||(clsing=(async()=>{let own=null,hit=0,tot=0,fail=0,last='';
+ const st=()=>{if(J?.on&&!J.fin&&(J===own||J.steps.includes('classify')))jStep('classify')};
+ try{let rem=(await api('classify',{limit:0})).remaining,P=useWeb()?(await api('classify_pending',{force:!!force})).items:[];
+  if(!rem&&!P.length)return{hit,tot,fail};
+  if(!J?.on||J.fin||!J.steps.includes('classify'))own=J?.on&&!J.fin?null:job({title:'種類・対応アバターを調べています',steps:['classify'],cmds:['classify','classify_web'],modal:false});
+  st();const all=rem;
+  while(rem>0){st();jCount(all-rem,all,Math.min(4,rem),true);const r=(await api('classify',{limit:4})).remaining;if(r>=rem)break;rem=r}
+  if(useWeb())P=(await api('classify_pending',{force:!!force})).items;tot=P.length;
+  for(const [n,p] of P.entries()){st();jCount(n,tot);jLog('classify',`Web検索（${n+1}/${tot}）：${p.queries.join(' / ')}`);
+   let c;try{c=(await api('web_lookup',{queries:p.queries})).cands}catch(e){fail++;last=emsg(e);jLog('classify','検索できません：'+p.name+'　'+last,'er');
+    if(fail>=3&&!hit){jLog('classify','インターネットに接続できないため、Web検索を中止しました（次回もう一度調べます）','er');break}continue}
+   const r=await api('classify_web',{ids:p.ids,cands:c});if(r.hit)hit++}
+ }catch(e){last=emsg(e);fail++;say('分類エラー: '+last)}
+ finally{clsing=null;if(own)jEnd(own);jCount(null)}
+ await load();return{hit,tot,fail,last}})())}
+// 手動で実行（force=1: 調べ済みのものも Web で調べ直す）
+async function classifyFlow(force){if(force&&!await ask(`すべてのパッケージを Web で調べ直しますか？\n\nBOOTH（見つからなければ GitHub）で、パッケージの名前を検索します。\n相手のサーバーに負担をかけないよう間隔を空けるため、数分〜十数分かかります。\n手動で設定した種類は変わりません。`,{ok:'調べ直す'}))return;
+ if(clsing)return say('分類を実行中です');
+ const b=await snap(),j=job({title:'種類・対応アバターを調べています',doneTitle:'分類完了',steps:['classify','done'],cmds:['classify','classify_web','classify_again']});jStep('classify');
+ if(force||!(await api('classify_pending',{})).items.length)await api('classify_again');
+ const r=await classifyAll(force);await load();const n={};allItems.filter(i=>!i.missing).forEach(i=>n[i.category||'未分類']=(n[i.category||'未分類']||0)+1);
+ await jFinish(j,b,{summary:`Web検索 ${r.tot} 件中 ${r.hit} 件が一致しました。`+(r.fail?`（検索できなかったもの ${r.fail} 件）`:''),errors:r.fail?[r.last]:[],head:'種類ごとの件数',
+  items:Object.entries(n).sort((a,c)=>c[1]-a[1]).map(([k,v])=>`${k}：${v} 件`)})}
+const openWeb=()=>api('open_web',{url:cur.web.url}).catch(e=>errBox({title:'商品ページを開けませんでした',code:'FILE_OPEN_FAILED',msg:emsg(e)}));
+const CATS=['アバター本体','衣装','髪型','アクセサリー','小物・小道具','テクスチャ・メイク','アバター向けギミック','モーション・表情','衣装対応データ','ワールドアセット','ワールド向けギミック','ツール','シェーダー','その他'];
+const csv=s=>String(s||'').split(',').map(x=>x.trim()).filter(Boolean);
+function clsDlg(){$('#ccat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');$('#ccat').value=cur.category||'その他';$('#cav').value=cur.avatars||'';$('#crel').value=cur.rel||'';
+ $('#cavs').innerHTML=[...new Set(allItems.flatMap(i=>csv(i.avatars)))].map(a=>`<option value="${esc(a)}">`).join('');cdlg.showModal()}
+async function cdlgOk(auto){await api('set_class',auto?{lib:cur.lib,id:cur.id,auto:1}:{lib:cur.lib,id:cur.id,category:$('#ccat').value,avatars:$('#cav').value,rel:$('#crel').value});cdlg.close();say('種類を保存しました');await load();reshow()}
+
+// ---- 絞り込み / 除外。チップを押すたびに 含む → 除外 → 解除 ----
+const avLabel=i=>{const a=csv(i.avatars);return a[0]+(a.length>1?` 他${a.length-1}`:'')+(i.rel||'')};
+const FC={cat:['種類',i=>[i.category||'未分類']],av:['アバター',i=>csv(i.avatars).length?csv(i.avatars):['（指定なし）']],rel:['アバターとの関係',i=>[i.rel||'（なし）']],tag:['タグ',i=>[...new Set([...csv(i.tags),...csv(i.atags)])]]};
+const FL={cat:new Map(),av:new Map(),rel:new Map(),tag:new Map()};let fltq='';
+// 同じ項目の中は「どれかを含む」、項目どうしは「すべて満たす」。除外は1つでも当てはまれば外す
+function matchF(i,skip){for(const k in FL){if(!FL[k].size||k===skip)continue;const v=FC[k][1](i),inc=[...FL[k]].filter(e=>e[1]>0).map(e=>e[0]),exc=[...FL[k]].filter(e=>e[1]<0).map(e=>e[0]);
+ if(inc.length&&!inc.some(x=>v.includes(x)))return false;if(exc.some(x=>v.includes(x)))return false}return true}
+const tri=(k,n)=>{const m=FL[k],c=m.get(n)||0;c==0?m.set(n,1):c>0?m.set(n,-1):m.delete(n);render()};
+function fltClear(){for(const k in FL)FL[k].clear();render()}
+function openFlt(){renderFlt();fltw.show()}
+const chip=(k,n,c)=>{const s=FL[k].get(n)||0;return`<button class="ch${s>0?' in':s<0?' ex':''}" data-k="${k}" data-n="${esc(n)}" onclick="tri(this.dataset.k,this.dataset.n)" title="押すたびに 含む → 除外 → 解除">${esc(n)}${c!=null?`<small>${c}</small>`:''}</button>`};
+function drawFS(){$('#fs').innerHTML=Object.keys(FL).flatMap(k=>[...FL[k].keys()].map(n=>chip(k,n))).join('')+(Object.values(FL).some(m=>m.size)?'<a class=bk onclick=fltClear()>絞り込みを解除</a>':'')}
+const fltBase=()=>items.filter(i=>(miss||!i.missing)&&(showHid||!i.hidden)&&(dupAll||i.missing||rep.has(i)));
+function renderFlt(){const base=fltBase(),top=$('#fltb').scrollTop;
+ $('#fltb').innerHTML=`<div class=note style="margin:0 0 6px">押すたびに「含む（緑）→ 除外（赤）→ 解除」。表示 ${vis.length} 件　<a class=bk onclick=fltClear()>すべて解除</a></div>`+Object.keys(FC).map(k=>{const n=new Map();
+  base.filter(i=>matchF(i,k)).forEach(i=>FC[k][1](i).forEach(x=>n.set(x,(n.get(x)||0)+1)));for(const x of FL[k].keys())if(!n.has(x))n.set(x,0);
+  let e=[...n].sort((a,b)=>k=='cat'?(CATS.indexOf(a[0])+99)%99-(CATS.indexOf(b[0])+99)%99:b[1]-a[1]||a[0].localeCompare(b[0],'ja'));if(k=='tag')e=e.filter(x=>FL.tag.has(x[0])||x[1]>1||base.length<40).slice(0,120);
+  return`<h4>${FC[k][0]}</h4><div>${e.map(x=>chip(k,x[0],x[1])).join('')||'<span class=note>ありません</span>'}</div>`}).join('');$('#fltb').scrollTop=top}
+// 検索欄: 空白区切りで AND、先頭 - で除外、"…" で空白を含む語、種類: アバター: タグ:
+function parseQ(s){return[...String(s).replace(/　/g,' ').matchAll(/(-?)(?:(種類|アバター|タグ)[:：])?(?:"([^"]*)"|(\S+))/g)].map(m=>({ex:!!m[1],f:m[2]||'',t:(m[3]??m[4]).toLowerCase()})).filter(x=>x.t&&x.t!='-')}
+const matchQ=(i,q)=>q.every(x=>{if(x.f=='種類'&&CATS.includes(x.t))return(i.category==x.t)!==x.ex;const s=x.f=='種類'?i.category:x.f=='アバター'?[i.avatars,i.rel].join(' '):x.f=='タグ'?[i.tags,i.atags].join(','):[i.name,i.fname,i.tags,i.memo,i.category,i.avatars,i.atags,i.web?.name,i.set,i.zip].join(' ');return String(s||'').toLowerCase().includes(x.t)!==x.ex});
 // 格納先を選ぶダイアログ。登録済み移動先 + 接続中ライブラリから選択。戻り値 {dest, moveZip} / キャンセル時 null
 async function pickDest(title,zip){dests=(await api('dests')).items;
  const o=[...dests.filter(d=>d.online).map(d=>[d.path,'→ '+d.name+'　'+d.path]),...libs.filter(l=>l.path&&!l.offline).map(l=>[l.path,'ライブラリ: '+l.path])];
@@ -628,8 +696,10 @@ async function dlgPick(){const p=(await pickPath('folder','格納先 / 移動先
  const op=new Option('→ '+p.split(/[\\/]/).filter(Boolean).pop()+'　'+p,p);$('#dsel').add(op,0);$('#dsel').value=p}
 // 選択パッケージをフォルダーへ移動（タグ・メモは引き継ぎ）
 async function moveSel(list){list=(list||selItems()).filter(i=>!i.missing);
+ // 同じセットのものは1回で移動する（フォルダーごと）
+ const ss=new Set();list=list.filter(i=>{const k=i.setdir&&!/^Unitypackage\//i.test(i.setdir)?i.lib+':'+i.setdir.toLowerCase():key(i);return!ss.has(k)&&ss.add(k)});
  if(!list.length)return say('移動するパッケージを選択してください（見つからないファイルは対象外）');
- const r=await pickDest(`${list.length} 件のパッケージを移動`);if(!r)return;
+ const r=await pickDest(`${list.length} 件を移動（付属ファイルのあるセットはフォルダーごと）`);if(!r)return;
  let ok=0;const errs=[],moved=[],b=await snap(),j=job({title:'パッケージを移動中',doneTitle:'移動完了',steps:['move','done'],cmds:['move']});jStep('move');
  for(const [n,i] of list.entries()){jCount(n,list.length);const x=await api('move',{lib:i.lib,id:i.id,dest:r.dest}).catch(e=>({ok:false,error:emsg(e),code:codeOf(e)}));
   if(x.ok){ok++;moved.push(`・${i.name} → ${r.dest}`)}else{errs.push(i.name+': '+x.error);jLog('move','失敗：'+i.name+'　'+x.error,'er');
@@ -644,13 +714,13 @@ async function unzipFlow(mode){let zips;
  if(!zips.length)return say('ZIP が見つかりません');
  const r=await pickDest(`${zips.length} 個の ZIP を解凍して登録`,true);if(!r)return;
  let found=0,done=0,skip=0;const errs=[],b=await snap();
- const j=job({title:'ファイルをインポート中',doneTitle:'ファイルインポート完了',steps:['unzip','scan','register','analyze','move','done'],cmds:['unzip']});
+ const j=job({title:'ファイルをインポート中',doneTitle:'ファイルインポート完了',steps:['unzip','scan','register','analyze','done'],cmds:['unzip']});
  for(const [n,z] of zips.entries()){const nm=z.split(/[\\/]/).pop();jCount(n,zips.length);jStep('unzip');
   const x=await api('unzip',{zip:z,dest:r.dest,move_zip:r.moveZip}).catch(e=>({ok:false,error:emsg(e),code:codeOf(e)}));
   if(!x.ok){errs.push(nm+': '+x.error);jLog('unzip','失敗：'+nm+'　'+x.error,'er');await errBox({title:'インポート処理が失敗しました',code:x.code||'IMPORT_FAILED',msg:`${nm}\n${x.error}`})}
   else if(x.skipped)skip++;else{done++;found+=x.found;(x.warn||[]).forEach(w=>errs.push(nm+' 内 '+w))}}
  await load();
- await jFinish(j,b,{summary:`${done} 件 のファイルが 正常にインポートされました。`+(skip?`（解凍済みのためスキップ ${skip} 件）`:''),errors:errs})}
+ await jFinish(j,b,{summary:`${done} 件 のファイルが 正常にインポートされました。`+(skip?`（解凍済みのためスキップ ${skip} 件）`:''),errors:errs});classifyAll()}
 async function purge(){const n=allItems.filter(i=>i.missing).length;
  if(!await ask(`見つからないファイル（${n} 件）の登録を一覧から削除しますか？\n実際のファイルは削除されません。タグ・メモも消えます。\n※未接続ドライブのライブラリは対象外です。`))return;
  try{const r=await api('purge');say(`${r.removed} 件を削除しました`);load()}catch(e){say('エラー: '+emsg(e))}}
@@ -663,7 +733,9 @@ async function renderSet(){dests=(await api('dests')).items;
  <div class=tools><a class=bk onclick=addLib()>追加…</a><a class=bk onclick=rescan()>再スキャン</a></div>
  <h4 style="margin-top:20px">移動先 / 格納先フォルダー</h4>
  ${dests.map((d,i)=>`<div class=srow title="${esc(d.path)}"><div>→ ${esc(d.name)}<span class=pp>${esc(d.path)}</span></div><div style="color:var(--dim)">${d.online?'':'※未接続'}</div><a title="登録解除" onclick="rmDest(${i})">×</a></div>`).join('')||'<div class=empty>未登録</div>'}
- <div class=tools><a class=bk onclick=addDest()>追加…</a></div>`}
+ <div class=tools><a class=bk onclick=addDest()>追加…</a></div>
+ <h4 style="margin-top:20px">自動分類</h4>
+ <label style="display:flex;gap:8px;align-items:center;font-size:.9em"><input type=checkbox class=ck ${useWeb()?'checked':''} onclick="lsSet('upm.web',this.checked?'1':'0')"> Web検索（BOOTH・GitHub）を使う。パッケージの名前だけを検索語として送ります</label>`}
 async function addDest(){const p=(await pickPath('folder','移動先にするフォルダーを選択'))[0];if(!p)return;await api('add_dest',{path:p});say('移動先に登録しました');renderSet()}
 async function rmDest(i){if(await ask('この移動先の登録を解除しますか？（フォルダーは削除されません）')){await api('rm_dest',{path:dests[i].path});renderSet()}}
 

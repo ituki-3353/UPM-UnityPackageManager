@@ -14,8 +14,11 @@ using UnityEngine;
 
 public class UPMBridge : EditorWindow
 {
-    [Serializable] class Item { public string lib, name, fname, version, parent_name, path, tags, memo; public int id, missing; public long size, mtime; } // name=アセット名（Unitypackageから読み取り。無ければファイル名）、fname=ファイル名
-    [Serializable] class Res { public Item[] items; }
+    [Serializable] class Item { public string lib, name, fname, version, parent_name, path, tags, memo, category, avatars, rel, atags, set, zip, setpath; public int id, missing; public long size, mtime; } // name=アセット名（Unitypackageから読み取り。無ければファイル名）、fname=ファイル名
+    // UPM 0.3.0〜（index.json の format 3）: パッケージと付属ファイルは同じフォルダー（セット。フォルダー名は ZIP と同じ）にある
+    [Serializable] class FileRef { public string path, name, kind; public long size; }
+    [Serializable] class SetRef { public string lib, name, path, zip; public string[] packages; public FileRef[] files; }
+    [Serializable] class Res { public int format; public Item[] items; public SetRef[] sets; }
     [Serializable] class UList { public string name; public string[] paths; }
     [Serializable] class LRes { public UList[] lists; }
 
@@ -24,15 +27,20 @@ public class UPMBridge : EditorWindow
     class Contents { public long stamp; public List<Entry> entries = new List<Entry>(); public string error; public int[] n = new int[4]; public Vector2 sc; public bool diffOnly; }
 
     const string Key = "UPM_INDEX_PATH", KeySort = "UPM_SORT", KeyHide = "UPM_HIDE_MISSING", KeyDup = "UPM_DUP_ONLY", KeySrc = "UPM_SRC", KeyInter = "UPM_INTERACTIVE";
-    static readonly string[] SortNames = { "名前順", "サイズ大きい順", "新しい順", "リスト順" };
+    static readonly string[] SortNames = { "名前順", "サイズ大きい順", "新しい順", "リスト順", "セット順", "種類順" };
     static readonly string[] StateNames = { "新規", "更新", "別の場所に既存", "パス競合" };
     static readonly string[] StateColors = { "#6c6", "#aaa", "#fc6", "#f66" };
-    const string AllTags = "すべてのタグ", AllPkgs = "すべてのパッケージ";
+    const string AllPkgs = "すべてのパッケージ";
 
     string indexPath, q = "", status = ""; Vector2 sc;
     List<Item> items = new List<Item>(); Dictionary<string, Item> byPath = new Dictionary<string, Item>();
     UList[] lists = new UList[0]; string[] srcNames = { AllPkgs }; int src;
-    string[] tagList = { AllTags }; int tagIdx, sort; bool hideMissing = true, dupOnly, interactive = true;
+    Dictionary<string, SetRef> sets = new Dictionary<string, SetRef>(); HashSet<string> openedSet = new HashSet<string>();
+    // 絞り込み: 値 1=含む -1=除外。同じ項目の中は「どれかを含む」、項目どうしは「すべて満たす」
+    const string None = "（なし）";
+    static readonly string[] FNames = { "種類", "アバター", "関係", "タグ", "セット" };
+    readonly Dictionary<string, int>[] flt = { new Dictionary<string, int>(), new Dictionary<string, int>(), new Dictionary<string, int>(), new Dictionary<string, int>(), new Dictionary<string, int>() };
+    int sort; bool hideMissing = true, dupOnly, interactive = true;
     Dictionary<string, int> dupCount = new Dictionary<string, int>();
     HashSet<string> check = new HashSet<string>(), opened = new HashSet<string>();
     static readonly Dictionary<string, Contents> cache = new Dictionary<string, Contents>();
@@ -81,14 +89,13 @@ public class UPMBridge : EditorWindow
         if (string.IsNullOrEmpty(indexPath) || !File.Exists(indexPath)) { status = "index.json を指定してください（UPMの data フォルダ内）"; return; }
         try
         {
-            items.AddRange(JsonUtility.FromJson<Res>(File.ReadAllText(indexPath)).items ?? new Item[0]);
+            var res = JsonUtility.FromJson<Res>(File.ReadAllText(indexPath)); sets.Clear();
+            if (res.format < 3) { status = "index.json が古い形式です。UPM 0.3.0 以降を起動して再スキャンしてください"; LoadLists(); return; }
+            items.AddRange(res.items ?? new Item[0]);
+            foreach (var x in res.sets ?? new SetRef[0]) { x.files = x.files ?? new FileRef[0]; x.packages = x.packages ?? new string[0]; sets[Norm(x.path)] = x; }
             loadedStamp = File.GetLastWriteTime(indexPath);
             foreach (var i in items) { Fix(i); byPath[Norm(i.path)] = i; }
             foreach (var i in items.Where(i => i.missing == 0)) { var k = DupKey(i); dupCount[k] = dupCount.TryGetValue(k, out var n) ? n + 1 : 1; }
-            var cur = tagIdx < tagList.Length ? tagList[tagIdx] : AllTags;
-            tagList = new[] { AllTags }.Concat(items.SelectMany(i => i.tags.Split(',')).Select(t => t.Trim()).Where(t => t.Length > 0)
-                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(t => t, StringComparer.OrdinalIgnoreCase)).ToArray();
-            tagIdx = Math.Max(0, Array.IndexOf(tagList, cur));
             status = items.Count + " packages";
         }
         catch (Exception e) { status = "読み込み失敗: " + e.Message; }
@@ -118,6 +125,7 @@ public class UPMBridge : EditorWindow
     static void Fix(Item i)
     {
         i.tags = i.tags ?? ""; i.memo = i.memo ?? ""; i.version = i.version ?? ""; i.parent_name = i.parent_name ?? "";
+        i.category = i.category ?? ""; i.avatars = i.avatars ?? ""; i.rel = i.rel ?? ""; i.atags = i.atags ?? ""; i.set = i.set ?? ""; i.zip = i.zip ?? ""; i.setpath = i.setpath ?? "";
         if (string.IsNullOrEmpty(i.fname)) i.fname = Path.GetFileNameWithoutExtension(i.path ?? "");
         if (string.IsNullOrEmpty(i.name)) i.name = i.fname;
     }
@@ -136,19 +144,73 @@ public class UPMBridge : EditorWindow
         });
     }
 
+    static IEnumerable<string> Csv(string s) { return (s ?? "").Split(',').Select(t => t.Trim()).Where(t => t.Length > 0); }
+    // 絞り込みの項目ごとの値（0=種類 1=アバター 2=関係 3=タグ 4=セット）
+    static List<string> Vals(Item i, int k)
+    {
+        var v = (k == 0 ? Csv(i.category) : k == 1 ? Csv(i.avatars) : k == 2 ? Csv(i.rel) : k == 3 ? Csv(i.tags).Concat(Csv(i.atags)) : new[] { i.set }.Where(t => t.Length > 0)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (v.Count == 0) v.Add(None);
+        return v;
+    }
+    bool MatchF(Item i)
+    {
+        for (int k = 0; k < flt.Length; k++)
+        {
+            if (flt[k].Count == 0) continue;
+            var v = Vals(i, k);
+            if (flt[k].Any(e => e.Value > 0) && !flt[k].Any(e => e.Value > 0 && v.Contains(e.Key, StringComparer.OrdinalIgnoreCase))) return false;
+            if (flt[k].Any(e => e.Value < 0 && v.Contains(e.Key, StringComparer.OrdinalIgnoreCase))) return false;
+        }
+        return true;
+    }
+    // 検索欄: 空白区切りで AND、先頭の - で除外、種類: アバター: タグ:（UPM 本体と同じ書き方）
+    static readonly System.Text.RegularExpressions.Regex Tok = new System.Text.RegularExpressions.Regex("(-?)(?:(種類|アバター|タグ)[:：])?(?:\"([^\"]*)\"|(\\S+))");
+    static readonly string[] UPMCats = { "アバター本体", "衣装", "髪型", "アクセサリー", "小物・小道具", "テクスチャ・メイク", "アバター向けギミック", "モーション・表情", "衣装対応データ", "ワールドアセット", "ワールド向けギミック", "ツール", "シェーダー", "その他" };
+    static bool MatchQ(Item it, string query)
+    {
+        foreach (System.Text.RegularExpressions.Match m in Tok.Matches(query.Replace('　', ' ')))
+        {
+            var t = m.Groups[3].Success ? m.Groups[3].Value : m.Groups[4].Value; if (t.Length == 0 || t == "-") continue;
+            var f = m.Groups[2].Value;
+            var s = f == "種類" ? it.category : f == "アバター" ? it.avatars + " " + it.rel : f == "タグ" ? it.tags + "," + it.atags
+                : string.Join(" ", new[] { it.name, it.fname, it.tags, it.memo, it.category, it.avatars, it.atags, it.set, it.zip });
+            if (f == "種類" && UPMCats.Contains(t)) { if ((it.category == t) == (m.Groups[1].Value == "-")) return false; continue; }
+            if ((s.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0) == (m.Groups[1].Value == "-")) return false;
+        }
+        return true;
+    }
+    void FilterMenu(int k)
+    {
+        var menu = new GenericMenu(); var n = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var i in items.Where(i => i.missing == 0)) foreach (var x in Vals(i, k)) n[x] = n.TryGetValue(x, out var c) ? c + 1 : 1;
+        menu.AddItem(new GUIContent("すべて解除"), false, () => { flt[k].Clear(); Repaint(); });
+        foreach (var e in n.OrderByDescending(e => e.Value).ThenBy(e => e.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var sg in new[] { 1, -1 })
+            {
+                var key = e.Key; var on = flt[k].TryGetValue(key, out var v) && v == sg; var sgn = sg;
+                menu.AddItem(new GUIContent((sg > 0 ? "含む/" : "除外/") + key.Replace('/', '／') + " (" + e.Value + ")"), on, () => { if (on) flt[k].Remove(key); else flt[k][key] = sgn; Repaint(); });
+            }
+        menu.ShowAsContext();
+    }
+    string FilterLabel(int k)
+    {
+        if (flt[k].Count == 0) return FNames[k] + " ▾";
+        return FNames[k] + ": " + string.Join(" ", flt[k].Select(e => (e.Value < 0 ? "-" : "") + e.Key)) + " ▾";
+    }
+
     IEnumerable<Item> View()
     {
-        var tag = tagIdx > 0 ? tagList[tagIdx] : null;
         var v = Source().Where(it =>
             (!hideMissing || it.missing == 0) &&
             (!dupOnly || Dups(it) > 1) &&
-            (q.Length == 0 || (it.name + " " + it.fname + " " + it.tags + " " + it.memo).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) &&
-            (tag == null || it.tags.Split(',').Any(t => string.Equals(t.Trim(), tag, StringComparison.OrdinalIgnoreCase))));
+            (q.Length == 0 || MatchQ(it, q)) && MatchF(it));
         switch (sort)
         {
             case 1: return v.OrderByDescending(i => i.size);
             case 2: return v.OrderByDescending(i => i.mtime);
             case 3: return v;
+            case 4: return v.OrderBy(i => i.set.Length == 0).ThenBy(i => i.set, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.fname, StringComparer.OrdinalIgnoreCase);
+            case 5: return v.OrderBy(i => i.category.Length == 0).ThenBy(i => i.category).ThenBy(i => i.name, StringComparer.OrdinalIgnoreCase);
             default: return v.OrderBy(i => i.name, StringComparer.OrdinalIgnoreCase);
         }
     }
@@ -264,7 +326,12 @@ public class UPMBridge : EditorWindow
         GUILayout.EndHorizontal();
 
         GUILayout.BeginHorizontal(EditorStyles.toolbar);
-        tagIdx = EditorGUILayout.Popup(tagIdx, tagList, EditorStyles.toolbarPopup, GUILayout.Width(140));
+        for (int k = 0; k < flt.Length; k++)
+            if (GUILayout.Button(new GUIContent(FilterLabel(k), FNames[k] + "で絞り込み / 除外"), EditorStyles.toolbarPopup, GUILayout.MinWidth(60), GUILayout.MaxWidth(170))) FilterMenu(k);
+        if (flt.Any(f => f.Count > 0) && GUILayout.Button("絞り込み解除", EditorStyles.toolbarButton, GUILayout.Width(80))) foreach (var f in flt) f.Clear();
+        GUILayout.FlexibleSpace();
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal(EditorStyles.toolbar);
         var s = EditorGUILayout.Popup(sort, SortNames, EditorStyles.toolbarPopup, GUILayout.Width(110));
         if (s != sort) { sort = s; EditorPrefs.SetInt(KeySort, sort); }
         var h = GUILayout.Toggle(hideMissing, "欠損を隠す", EditorStyles.toolbarButton, GUILayout.Width(70));
@@ -323,17 +390,41 @@ public class UPMBridge : EditorWindow
         var n = Dups(it); var badge = "";
         if (c != null && c.entries.Count > 0) badge = c.n[0] == 0 ? "   [導入済み]" : c.n[0] < c.entries.Count ? "   [一部導入済み]" : "";
         GUILayout.Label(it.name + (it.version.Length > 0 ? "  v" + it.version : "") + (it.parent_name.Length > 0 ? "   [DLC: " + it.parent_name + "]" : "") + (n > 1 ? "   [重複×" + n + "]" : "") + (it.missing != 0 || !exists ? "   [見つかりません]" : "") + badge, EditorStyles.boldLabel);
-        GUILayout.Label((it.fname != it.name ? it.fname + ".unitypackage  " : "") + Size(it.size) + "  " + it.tags + "  " + it.memo, EditorStyles.miniLabel);
+        GUILayout.Label((it.fname != it.name ? it.fname + ".unitypackage  " : "") + Size(it.size) + (it.category.Length > 0 ? "  [" + it.category + "]" : "") + (it.avatars.Length > 0 ? "  " + it.avatars + it.rel : "") + (it.set.Length > 0 ? "  セット: " + it.set : "") + "  " + it.tags + "  " + it.memo, EditorStyles.miniLabel);
         GUILayout.EndVertical();
         GUI.enabled = exists;
         var isOpen = opened.Contains(k);
         if (GUILayout.Button(isOpen ? "閉じる" : "中身", GUILayout.Width(50), GUILayout.Height(30)))
         { if (isOpen) opened.Remove(k); else { opened.Add(k); GetContents(it.path, true); } GUIUtility.ExitGUI(); }
+        SetRef st = null; if (it.setpath.Length > 0) sets.TryGetValue(Norm(it.setpath), out st);
+        if (st != null && st.files.Length > 0)
+        {
+            var os = openedSet.Contains(k);
+            if (GUILayout.Button(new GUIContent("付属 " + st.files.Length, "同じセット（" + st.name + "）の付属ファイル"), GUILayout.Width(64), GUILayout.Height(30)))
+            { if (os) openedSet.Remove(k); else openedSet.Add(k); GUIUtility.ExitGUI(); }
+        }
         if (GUILayout.Button(new GUIContent("Import", it.path), GUILayout.Width(70), GUILayout.Height(30)))
             UPMImportQueue.Enqueue(new[] { it.path }, true);
         GUI.enabled = true;
         GUILayout.EndHorizontal();
+        if (st != null && openedSet.Contains(k)) DrawSet(st);
         if (isOpen && exists) DrawContents(it, GetContents(it.path, true));
+    }
+
+    // セットの付属ファイル（説明書・テクスチャなど）。「開く」で既定のアプリで開く
+    void DrawSet(SetRef st)
+    {
+        GUILayout.BeginVertical("helpbox");
+        GUILayout.Label("セット: " + st.name + (st.zip.Length > 0 ? "   元の ZIP: " + st.zip : "") + "   パッケージ " + st.packages.Length + " / 付属ファイル " + st.files.Length, EditorStyles.boldLabel);
+        foreach (var f in st.files.Take(100))
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("[" + f.kind + "] " + (f.path.Length > st.path.Length ? f.path.Substring(st.path.Length).TrimStart('/', '\\') : f.name) + "   " + Size(f.size), EditorStyles.miniLabel);
+            if (GUILayout.Button("開く", EditorStyles.miniButton, GUILayout.Width(44)) && File.Exists(f.path)) EditorUtility.OpenWithDefaultApp(f.path);
+            GUILayout.EndHorizontal();
+        }
+        if (st.files.Length > 100) GUILayout.Label("…ほか " + (st.files.Length - 100) + " 件", EditorStyles.miniLabel);
+        GUILayout.EndVertical();
     }
 
     static GUIStyle rich;

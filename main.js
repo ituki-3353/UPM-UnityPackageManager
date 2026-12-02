@@ -15,8 +15,8 @@ const RENV = (() => { const e = { ...process.env }; if (RUBY === BUNDLED_RUBY) f
 fs.mkdirSync(DATA, { recursive: true });
 const JL = path.join(DATA, 'journal.jsonl');
 const log = (action, detail) => fs.appendFileSync(JL, JSON.stringify({ ts: new Date().toISOString(), action, detail }) + '\n');
-const RB = new Set(['libs', 'add_lib', 'rm_lib', 'add_file', 'rm_file', 'scan', 'list', 'detail', 'update', 'purge', 'dests', 'add_dest', 'rm_dest', 'move', 'find_zips', 'unzip', 'analyze', 'organize', 'hide', 'unregister', 'stats', 'graph']);
-const LOGGED = { organize: b => b.dry ? null : 'Unitypackage / AssetsFile へ整理', add_dest: b => b.path, rm_dest: b => b.path, move: b => `${b.lib}:${b.id} -> ${b.dest}`, unzip: b => `${b.zip} -> ${b.dest}`,add_lib: b => b.path, rm_lib: b => b.key, add_file: b => (b.paths || []).join(', '), scan: () => 'rescan', update: b => `${b.lib}:${b.id}`, rm_file: b => `${b.lib}:${b.id}`, purge: () => 'missing', hide: b => `${b.lib}:${b.id} ${b.on ? '一覧から削除' : '再表示'}`, unregister: b => `${b.lib}:${b.id}` };
+const RB = new Set(['libs', 'add_lib', 'rm_lib', 'add_file', 'rm_file', 'scan', 'list', 'detail', 'update', 'purge', 'dests', 'add_dest', 'rm_dest', 'move', 'find_zips', 'unzip', 'analyze', 'organize', 'hide', 'unregister', 'stats', 'graph', 'classify', 'classify_pending', 'classify_web', 'classify_again', 'set_class']);
+const LOGGED = { organize: b => b.dry ? null : 'セット（ZIP 名のフォルダー）へ整理', add_dest: b => b.path, rm_dest: b => b.path, move: b => `${b.lib}:${b.id} -> ${b.dest}`, unzip: b => `${b.zip} -> ${b.dest}`,add_lib: b => b.path, rm_lib: b => b.key, add_file: b => (b.paths || []).join(', '), scan: () => 'rescan', update: b => `${b.lib}:${b.id}`, rm_file: b => `${b.lib}:${b.id}`, purge: () => 'missing', hide: b => `${b.lib}:${b.id} ${b.on ? '一覧から削除' : '再表示'}`, unregister: b => `${b.lib}:${b.id}` };
 let win;
 // 起動画面（System Loading）は Ruby の確認が終わるまで待つ。確認は画面が準備できてから（ready の最初の呼び出しで）始める
 let rubyReady = null;
@@ -102,6 +102,11 @@ ipcMain.handle('upm', async (_e, cmd, b = {}) => {
     let done = 0; const skipped = [];
     for (const pr of (b.paths && b.paths.length ? b.paths : readPJ())) { try { await installCs(pr); done++; } catch { skipped.push(pr); } }
     return { done, skipped };
+  }
+  // 自動分類の Web 検索（BOOTH / GitHub）。Electron の net.fetch は BOOTH に 403 で断られるため、Node の fetch を使う
+  if (cmd === 'web_lookup') return { cands: await require('./web').lookup(fetch, (b.queries || []).map(String)) };
+  if (cmd === 'open_web') { // 商品ページなどを既定のブラウザーで開く（BOOTH / GitHub のみ）
+    const u = new URL(String(b.url)); if (u.protocol !== 'https:' || !/(^|\.)(booth\.pm|github\.com)$/.test(u.hostname)) throw new Error('開けない URL です'); await shell.openExternal(u.href); return { ok: 1 };
   }
   if (cmd === 'projects') return { items: readPJ() };
   if (cmd === 'rm_project') { // 連携プロジェクトの一覧から外す（プロジェクト内の .cs は残る）
